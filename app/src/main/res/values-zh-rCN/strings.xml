@@ -392,4 +392,24 @@
     <string name="keyboard_height_percent_base">键盘高度百分比</string>
     <string name="display_metrics">显示指标 (Resources.getDisplayMetrics)</string>
     <string name="real_size">真实尺寸 (Display.getRealSize)</string>
+    <string name="sync_clipboard_enable">启用 SyncClipboard 同步</string>
+    <string name="sync_clipboard_server_url">SyncClipboard 服务器地址</string>
+    <string name="sync_clipboard_username">SyncClipboard 用户名</string>
+    <string name="sync_clipboard_password">SyncClipboard 密码</string>
+    <string name="sync_clipboard_password_not_set">未设置</string>
+    <string name="sync_clipboard_auto_upload">复制时自动上传</string>
+    <string name="sync_clipboard_auto_pull">打开剪贴板时自动拉取</string>
+    <string name="sync_clipboard_write_system">将拉取的文本写入系统剪贴板</string>
+    <string name="sync_clipboard_test_connection">测试 SyncClipboard 连接</string>
+    <string name="sync_clipboard_test_connection_summary">验证服务器地址与凭据</string>
+    <string name="sync_clipboard_test_success_empty">连接成功（远端剪贴板为空）</string>
+    <string name="sync_clipboard_test_success_profile">连接成功（%1$s）：%2$s</string>
+    <string name="sync_clipboard_test_failed">连接失败：%1$s</string>
+    <string name="sync_clipboard_sync_now">同步剪贴板</string>
+    <string name="sync_clipboard_pulled">已拉取远端剪贴板</string>
+    <string name="sync_clipboard_pushed">已上传本地剪贴板</string>
+    <string name="sync_clipboard_up_to_date">剪贴板已是最新</string>
+    <string name="sync_clipboard_unsupported_type">暂不支持远端类型“%1$s”</string>
+    <string name="sync_clipboard_not_configured">尚未配置 SyncClipboard 服务器地址</string>
+    <string name="sync_clipboard_error">同步失败：%1$s</string>
 </resources>

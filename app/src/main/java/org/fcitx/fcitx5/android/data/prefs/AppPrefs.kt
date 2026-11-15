@@ -399,6 +399,27 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
         ) { clipboardListening.getValue() }
+        val syncClipboardEnabled = switch(
+            R.string.sync_clipboard_enable, "sync_clipboard_enable", false
+        ) { clipboardListening.getValue() }
+        val syncClipboardServerUrl = string(
+            R.string.sync_clipboard_server_url, "sync_clipboard_server_url", ""
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+        val syncClipboardUsername = string(
+            R.string.sync_clipboard_username, "sync_clipboard_username", ""
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+        val syncClipboardPassword = string(
+            R.string.sync_clipboard_password, "sync_clipboard_password", ""
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+        val syncClipboardAutoUpload = switch(
+            R.string.sync_clipboard_auto_upload, "sync_clipboard_auto_upload", true
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+        val syncClipboardAutoPull = switch(
+            R.string.sync_clipboard_auto_pull, "sync_clipboard_auto_pull", true
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+        val syncClipboardWriteSystem = switch(
+            R.string.sync_clipboard_write_system, "sync_clipboard_write_system", true
+        ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
     }
 
     inner class Voice : ManagedPreferenceCategory(R.string.voice_input, sharedPreferences) {

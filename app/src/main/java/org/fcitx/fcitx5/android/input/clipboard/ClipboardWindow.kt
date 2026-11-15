@@ -15,6 +15,7 @@ import androidx.annotation.Keep
 import androidx.core.text.bold
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
+import androidx.core.view.isVisible
 import androidx.core.view.updateLayoutParams
 import androidx.lifecycle.lifecycleScope
 import androidx.paging.Pager
@@ -30,6 +31,7 @@ import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.clipboard.sync.SyncClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -172,6 +174,9 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
             }
             addCategoryButton.setOnClickListener {
                 showAddCategoryDialog()
+            }
+            syncButton.setOnClickListener {
+                performManualSync()
             }
         }
     }
@@ -344,6 +349,69 @@ private var categoryDialog: AlertDialog? = null
             }
     }
 
+    @SuppressLint("RestrictedApi")
+    private fun showStatusSnackbar(message: String) {
+        snackbarInstance?.dismiss()
+        snackbarInstance = Snackbar.make(snackbarCtx, ui.root, message, Snackbar.LENGTH_SHORT)
+            .setBackgroundTint(theme.popupBackgroundColor)
+            .setTextColor(theme.popupTextColor)
+            .addCallback(object : Snackbar.Callback() {
+                override fun onDismissed(transientBottomBar: Snackbar, event: Int) {
+                    if (snackbarInstance === transientBottomBar) {
+                        snackbarInstance = null
+                    }
+                }
+            }).apply {
+                val hMargin = snackbarCtx.dp(24)
+                val vMargin = snackbarCtx.dp(16)
+                view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
+                    leftMargin = hMargin
+                    rightMargin = hMargin
+                    bottomMargin = vMargin
+                }
+                ((view as FrameLayout).getChildAt(0) as SnackbarContentLayout).apply {
+                    messageView.letterSpacing = 0f
+                    actionView.letterSpacing = 0f
+                }
+                show()
+            }
+    }
+
+    private fun performManualSync() {
+        ui.syncButton.isEnabled = false
+        service.lifecycleScope.launch {
+            try {
+                when (val outcome = SyncClipboardManager.syncNow()) {
+                    is SyncClipboardManager.SyncOutcome.Pulled -> {
+                        adapter.refresh()
+                        showStatusSnackbar(context.getString(R.string.sync_clipboard_pulled))
+                    }
+                    is SyncClipboardManager.SyncOutcome.Pushed -> {
+                        showStatusSnackbar(context.getString(R.string.sync_clipboard_pushed))
+                    }
+                    SyncClipboardManager.SyncOutcome.UpToDate -> {
+                        showStatusSnackbar(context.getString(R.string.sync_clipboard_up_to_date))
+                    }
+                    is SyncClipboardManager.SyncOutcome.SkippedUnsupported -> {
+                        showStatusSnackbar(
+                            context.getString(R.string.sync_clipboard_unsupported_type, outcome.type)
+                        )
+                    }
+                    SyncClipboardManager.SyncOutcome.NotConfigured -> {
+                        showStatusSnackbar(context.getString(R.string.sync_clipboard_not_configured))
+                    }
+                    is SyncClipboardManager.SyncOutcome.Error -> {
+                        showStatusSnackbar(
+                            context.getString(R.string.sync_clipboard_error, outcome.message)
+                        )
+                    }
+                }
+            } finally {
+                ui.syncButton.isEnabled = true
+            }
+        }
+    }
+
     override fun onAttached() {
         val isEmpty = ClipboardManager.itemCount == 0
         val isListening = clipboardEnabledPref.getValue()
@@ -364,6 +432,16 @@ private var categoryDialog: AlertDialog? = null
         reloadEntries()
         refreshCategories()
         clipboardEnabledPref.registerOnChangeListener(clipboardEnabledListener)
+        val syncEnabled = isListening && prefs.syncClipboardEnabled.getValue()
+        ui.syncButton.isVisible = syncEnabled
+        if (syncEnabled) {
+            service.lifecycleScope.launch {
+                val outcome = SyncClipboardManager.pullIfEnabled()
+                if (outcome is SyncClipboardManager.SyncOutcome.Pulled) {
+                    adapter.refresh()
+                }
+            }
+        }
     }
 
     override fun onDetached() {

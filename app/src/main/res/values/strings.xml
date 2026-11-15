@@ -397,4 +397,24 @@
     <string name="keyboard_height_percent_base">Keyboard height percent base</string>
     <string name="display_metrics">Display metrics (Resources.getDisplayMetrics)</string>
     <string name="real_size">Real size (Display.getRealSize)</string>
+    <string name="sync_clipboard_enable">Enable SyncClipboard</string>
+    <string name="sync_clipboard_server_url">SyncClipboard server URL</string>
+    <string name="sync_clipboard_username">SyncClipboard username</string>
+    <string name="sync_clipboard_password">SyncClipboard password</string>
+    <string name="sync_clipboard_password_not_set">Not set</string>
+    <string name="sync_clipboard_auto_upload">Auto upload on copy</string>
+    <string name="sync_clipboard_auto_pull">Auto pull on opening clipboard</string>
+    <string name="sync_clipboard_write_system">Write pulled text to system clipboard</string>
+    <string name="sync_clipboard_test_connection">Test SyncClipboard connection</string>
+    <string name="sync_clipboard_test_connection_summary">Verify server URL and credentials</string>
+    <string name="sync_clipboard_test_success_empty">Connection succeeded (remote clipboard is empty)</string>
+    <string name="sync_clipboard_test_success_profile">Connection succeeded (%1$s): %2$s</string>
+    <string name="sync_clipboard_test_failed">Connection failed: %1$s</string>
+    <string name="sync_clipboard_sync_now">Sync clipboard</string>
+    <string name="sync_clipboard_pulled">Pulled remote clipboard</string>
+    <string name="sync_clipboard_pushed">Pushed local clipboard</string>
+    <string name="sync_clipboard_up_to_date">Clipboard is up to date</string>
+    <string name="sync_clipboard_unsupported_type">Remote type \"%1$s\" is not supported</string>
+    <string name="sync_clipboard_not_configured">SyncClipboard server URL is not configured</string>
+    <string name="sync_clipboard_error">Sync failed: %1$s</string>
 </resources>

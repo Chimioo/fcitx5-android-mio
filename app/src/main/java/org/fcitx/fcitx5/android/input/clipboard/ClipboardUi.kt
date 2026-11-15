@@ -79,6 +79,11 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         contentDescription = ctx.getString(R.string.clipboard_add_category)
     }
 
+    val syncButton = ToolButton(ctx, R.drawable.ic_baseline_sync_24, theme).apply {
+        contentDescription = ctx.getString(R.string.sync_clipboard_sync_now)
+        visibility = View.GONE
+    }
+
     private val chipContainer = horizontalLayout {
         gravity = Gravity.CENTER_VERTICAL
     }
@@ -106,7 +111,12 @@ class ClipboardUi(override val ctx: Context, private val theme: Theme) : Ui {
         // when the title bar's extension ended up sized to its content.
         add(chipScrollView, lParams(0, dp(40)) {
             startOfParent()
-            before(addCategoryButton, dp(4))
+            before(syncButton, dp(4))
+            topOfParent()
+            bottomOfParent()
+        })
+        add(syncButton, lParams(dp(40), dp(40)) {
+            before(addCategoryButton, dp(0))
             topOfParent()
             bottomOfParent()
         })
