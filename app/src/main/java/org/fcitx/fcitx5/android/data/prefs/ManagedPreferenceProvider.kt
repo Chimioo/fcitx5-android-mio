@@ -40,8 +40,13 @@ abstract class ManagedPreferenceProvider {
 
     fun fireChange(key: String) {
         val preference = _managedPreferences[key] ?: return
+        preference.invalidateCache()
         onChangeListeners.toList().forEach { it.onChange(key) }
         preference.fireChange()
+    }
+
+    fun invalidateAllCaches() {
+        _managedPreferences.values.forEach { it.invalidateCache() }
     }
 
     fun ManagedPreferenceUi<*>.registerUi() {

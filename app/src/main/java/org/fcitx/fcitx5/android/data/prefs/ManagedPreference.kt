@@ -56,7 +56,10 @@ abstract class ManagedPreference<T : Any>(
         listeners.remove(listener)
     }
 
+    open fun invalidateCache() {}
+
     fun fireChange() {
+        invalidateCache()
         if (!::listeners.isInitialized || listeners.isEmpty()) return
         val newValue = getValue()
         listeners.forEach { it.onChange(key, newValue) }
@@ -65,17 +68,28 @@ abstract class ManagedPreference<T : Any>(
     class PBool(sharedPreferences: SharedPreferences, key: String, defaultValue: Boolean) :
         ManagedPreference<Boolean>(sharedPreferences, key, defaultValue) {
 
+        @Volatile
+        private var cached: Boolean? = null
+
+        override fun invalidateCache() {
+            cached = null
+        }
+
         override fun setValue(value: Boolean) {
+            cached = value
             sharedPreferences.edit { putBoolean(key, value) }
         }
 
         override fun getValue(): Boolean {
-            return try {
+            cached?.let { return it }
+            val v = try {
                 sharedPreferences.getBoolean(key, defaultValue)
             } catch (e: Exception) {
                 setValue(defaultValue)
                 defaultValue
             }
+            cached = v
+            return v
         }
 
         override fun putValueTo(editor: SharedPreferences.Editor) {
@@ -86,17 +100,28 @@ abstract class ManagedPreference<T : Any>(
     class PString(sharedPreferences: SharedPreferences, key: String, defaultValue: String) :
         ManagedPreference<String>(sharedPreferences, key, defaultValue) {
 
+        @Volatile
+        private var cached: String? = null
+
+        override fun invalidateCache() {
+            cached = null
+        }
+
         override fun setValue(value: String) {
+            cached = value
             sharedPreferences.edit { putString(key, value) }
         }
 
         override fun getValue(): String {
-            return try {
+            cached?.let { return it }
+            val v = try {
                 sharedPreferences.getString(key, defaultValue)!!
             } catch (e: Exception) {
                 setValue(defaultValue)
                 defaultValue
             }
+            cached = v
+            return v
         }
 
         override fun putValueTo(editor: SharedPreferences.Editor) {
@@ -111,12 +136,21 @@ abstract class ManagedPreference<T : Any>(
         private val codec: StringLikeCodec<T>
     ) : ManagedPreference<T>(sharedPreferences, key, defaultValue) {
 
+        @Volatile
+        private var cached: T? = null
+
+        override fun invalidateCache() {
+            cached = null
+        }
+
         override fun setValue(value: T) {
+            cached = value
             sharedPreferences.edit { putString(key, codec.encode(value)) }
         }
 
         override fun getValue(): T {
-            return try {
+            cached?.let { return it }
+            val v = try {
                 sharedPreferences.getString(key, null)?.let {
                     codec.decode(it)
                 } ?: defaultValue
@@ -124,6 +158,8 @@ abstract class ManagedPreference<T : Any>(
                 setValue(defaultValue)
                 defaultValue
             }
+            cached = v
+            return v
         }
 
         override fun putValueTo(editor: SharedPreferences.Editor) {
@@ -135,17 +171,28 @@ abstract class ManagedPreference<T : Any>(
     class PInt(sharedPreferences: SharedPreferences, key: String, defaultValue: Int) :
         ManagedPreference<Int>(sharedPreferences, key, defaultValue) {
 
+        @Volatile
+        private var cached: Int? = null
+
+        override fun invalidateCache() {
+            cached = null
+        }
+
         override fun setValue(value: Int) {
+            cached = value
             sharedPreferences.edit { putInt(key, value) }
         }
 
         override fun getValue(): Int {
-            return try {
+            cached?.let { return it }
+            val v = try {
                 sharedPreferences.getInt(key, defaultValue)
             } catch (e: Exception) {
                 setValue(defaultValue)
                 defaultValue
             }
+            cached = v
+            return v
         }
 
         override fun putValueTo(editor: SharedPreferences.Editor) {
@@ -155,17 +202,29 @@ abstract class ManagedPreference<T : Any>(
 
     class PFloat(sharedPreferences: SharedPreferences, key: String, defaultValue: Float) :
         ManagedPreference<Float>(sharedPreferences, key, defaultValue) {
+
+        @Volatile
+        private var cached: Float? = null
+
+        override fun invalidateCache() {
+            cached = null
+        }
+
         override fun setValue(value: Float) {
+            cached = value
             sharedPreferences.edit { putFloat(key, value) }
         }
 
         override fun getValue(): Float {
-            return try {
+            cached?.let { return it }
+            val v = try {
                 sharedPreferences.getFloat(key, defaultValue)
             } catch (e: Exception) {
                 setValue(defaultValue)
                 defaultValue
             }
+            cached = v
+            return v
         }
 
         override fun putValueTo(editor: SharedPreferences.Editor) {

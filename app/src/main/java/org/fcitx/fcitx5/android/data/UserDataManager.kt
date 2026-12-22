@@ -10,7 +10,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.encodeToStream
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
+import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.CompatDbExporter
+import org.fcitx.fcitx5.android.data.phrase.PhraseManager
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.errorRuntime
@@ -71,7 +74,7 @@ object UserDataManager {
 
     private val sharedPrefsDir = File(appContext.applicationInfo.dataDir, "shared_prefs")
     private val dataBasesDir = File(appContext.applicationInfo.dataDir, "databases")
-    private val externalDir = appContext.getExternalFilesDir(null)!!
+    private val externalDir = appContext.getExternalFilesDir(null) ?: appContext.filesDir
     private val recentlyUsedDir = appContext.filesDir.resolve(RecentlyUsed.DIR_NAME)
     private val clipboardDb = File(dataBasesDir, "clbdb")
     private val clipboardDbTemp = File(appContext.cacheDir, "clbdb_export_temp")
@@ -83,6 +86,9 @@ object UserDataManager {
         timestamp: Long = System.currentTimeMillis(),
         v5Compat: Boolean = false
     ) = runCatching {
+        // Flush Room WAL journals so exported SQLite files contain all recent commits.
+        ClipboardManager.checkpoint()
+        PhraseManager.checkpoint()
         ZipOutputStream(dest.buffered()).use { zipStream ->
             // shared_prefs
             writeFileTree(sharedPrefsDir, "shared_prefs", zipStream)
@@ -92,7 +98,16 @@ object UserDataManager {
             // build. clipboard_category rows are intentionally dropped in
             // that case.
             writeFileTreeFiltered(dataBasesDir, "databases", zipStream) { f ->
-                f.name != clipboardDb.name
+                val isClbWal = v5Compat && (
+                    f.name == "${clipboardDb.name}-wal" ||
+                        f.name == "${clipboardDb.name}-shm"
+                    )
+                val isPhraseDb = v5Compat && (
+                    f.name == "phrasedb" ||
+                        f.name == "phrasedb-wal" ||
+                        f.name == "phrasedb-shm"
+                    )
+                f.name != clipboardDb.name && !isClbWal && !isPhraseDb
             }
             if (clipboardDb.exists()) {
                 if (v5Compat) {
@@ -104,7 +119,19 @@ object UserDataManager {
                 }
             }
             // external
-            writeFileTree(externalDir, "external", zipStream)
+            if (v5Compat) {
+                val historySwap = LearningFeature.prepareV5CompatHistory(externalDir, appContext.cacheDir)
+                writeFileTreeFiltered(externalDir, "external", zipStream) { f ->
+                    LearningFeature.shouldExportExternalFile(f, v5Compat = true) &&
+                        (historySwap == null || f.absolutePath != historySwap.first.absolutePath)
+                }
+                if (historySwap != null) {
+                    writeFile("external/data/pinyin/user.history", historySwap.second, zipStream)
+                    historySwap.second.delete()
+                }
+            } else {
+                writeFileTree(externalDir, "external", zipStream)
+            }
             // recently_used moved to SharedPreference and shoud not be exported
             // metadata
             zipStream.putNextEntry(ZipEntry("metadata.json"))
@@ -140,8 +167,21 @@ object UserDataManager {
                 if (metadata.packageName != BuildConfig.APPLICATION_ID)
                     errorRuntime(R.string.exception_user_data_package_name_mismatch)
                 copyDir(File(tempDir, "shared_prefs"), sharedPrefsDir)
-                copyDir(File(tempDir, "databases"), dataBasesDir)
-                copyDir(File(tempDir, "external"), externalDir)
+                val importedDbs = File(tempDir, "databases")
+                // Remove stale local WAL/SHM files when archive carries base DBs without WAL.
+                for (dbName in arrayOf("clbdb", "phrasedb")) {
+                    if (File(importedDbs, dbName).exists()) {
+                        for (suffix in arrayOf("-wal", "-shm")) {
+                            if (!File(importedDbs, dbName + suffix).exists()) {
+                                File(dataBasesDir, dbName + suffix).delete()
+                            }
+                        }
+                    }
+                }
+                copyDir(importedDbs, dataBasesDir)
+                val importedExternal = File(tempDir, "external")
+                LearningFeature.cleanupAfterImport(importedExternal, externalDir)
+                copyDir(importedExternal, externalDir)
                 // keep importing recently_used for backwords compatibility
                 copyDir(File(tempDir, "recently_used"), recentlyUsedDir)
                 metadata

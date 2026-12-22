@@ -6,6 +6,7 @@ package org.fcitx.fcitx5.android.input.keyboard
 
 import android.content.Context
 import android.graphics.Rect
+import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.annotation.CallSuper
 import androidx.annotation.DrawableRes
@@ -78,6 +79,8 @@ abstract class BaseKeyboard(
     private val disabledSwipeThreshold = dp(800f)
 
     private val keyRows: List<ConstraintLayout>
+
+    private val spatialModel = KeyboardSpatialModel()
 
     init {
         isMotionEventSplittingEnabled = true
@@ -154,6 +157,7 @@ abstract class BaseKeyboard(
                 else -> InputFeedbacks.SoundEffect.Standard
             }
             if (def is SpaceKey) {
+                spatialModel.registerAuxKeyView(' ', this.spatialKeyCapView)
                 spaceKeys.add(this)
                 swipeEnabled = spaceSwipeMoveCursor.getValue()
                 swipeRepeatEnabled = true
@@ -193,6 +197,7 @@ abstract class BaseKeyboard(
                     }
                 }
             } else if (def is BackspaceKey) {
+                spatialModel.registerAuxKeyView('\b', this.spatialKeyCapView)
                 swipeEnabled = true
                 swipeRepeatEnabled = true
                 swipeThresholdX = selectionSwipeThreshold
@@ -218,8 +223,33 @@ abstract class BaseKeyboard(
             def.behaviors.forEach {
                 when (it) {
                     is KeyDef.Behavior.Press -> {
-                        setOnClickListener { _ ->
-                            onAction(it.action)
+                        val baseAction = it.action
+                        val spatialKeyAct = (baseAction as? KeyAction.FcitxKeyAction)?.takeIf { act ->
+                            act.act.length == 1 &&
+                                (act.act[0].lowercaseChar() in 'a'..'z' || act.act[0] == ';')
+                        }
+                        if (spatialKeyAct != null) {
+                            spatialModel.registerAlphaKeyView(spatialKeyAct.act[0], this.spatialKeyCapView)
+                        }
+                        setOnClickListener { view ->
+                            val dispatched = if (spatialKeyAct != null) {
+                                val capView = (view as? KeyView)?.spatialKeyCapView ?: view
+                                val rawCh = spatialKeyAct.act[0]
+                                val tapData = spatialModel.buildTapSpatialData(
+                                    this@BaseKeyboard,
+                                    capView,
+                                    rawCh,
+                                    SystemClock.uptimeMillis(),
+                                )
+                                if (tapData != null) {
+                                    spatialKeyAct.copy(tapData = tapData)
+                                } else {
+                                    spatialKeyAct
+                                }
+                            } else {
+                                baseAction
+                            }
+                            onAction(dispatched)
                         }
                     }
                     is KeyDef.Behavior.LongPress -> {
@@ -328,21 +358,29 @@ abstract class BaseKeyboard(
                     }
                     is KeyDef.Popup.AltPreview -> {
                         val oldOnGestureListener = onGestureListener ?: OnGestureListener.Empty
+                        var lastTriggered = false
                         onGestureListener = OnGestureListener { view, event ->
                             view as KeyView
                             if (popupOnKeyPress) {
                                 when (event.type) {
-                                    GestureType.Down -> onPopupAction(
-                                        PopupAction.PreviewAction(view.id, it.content, view.bounds)
-                                    )
-                                    GestureType.Move -> {
-                                        val triggered = swipeSymbolDirection.checkY(event.totalY)
-                                        val text = if (triggered) it.alternative else it.content
+                                    GestureType.Down -> {
+                                        lastTriggered = false
                                         onPopupAction(
-                                            PopupAction.PreviewUpdateAction(view.id, text)
+                                            PopupAction.PreviewAction(view.id, it.content, view.bounds)
                                         )
                                     }
+                                    GestureType.Move -> {
+                                        val triggered = swipeSymbolDirection.checkY(event.totalY)
+                                        if (triggered != lastTriggered) {
+                                            lastTriggered = triggered
+                                            val text = if (triggered) it.alternative else it.content
+                                            onPopupAction(
+                                                PopupAction.PreviewUpdateAction(view.id, text)
+                                            )
+                                        }
+                                    }
                                     GestureType.Up -> {
+                                        lastTriggered = false
                                         onPopupAction(PopupAction.DismissAction(view.id))
                                     }
                                 }
@@ -392,23 +430,33 @@ abstract class BaseKeyboard(
         touchTargets.clear()
     }
 
+    private val scratchRowHitRect = Rect()
+    private val scratchKeyHitRect = Rect()
+
     private fun findTouchTarget(event: MotionEvent, pointerIndex: Int): TouchTarget? {
         val x0 = event.getX(pointerIndex).roundToInt()
         val y0 = event.getY(pointerIndex).roundToInt()
-        val rowHitRect = Rect()
-        val row = keyRows.find {
-            it.getHitRect(rowHitRect)
-            rowHitRect.contains(x0, y0)
-        } ?: return null
-        val x1 = x0 - rowHitRect.left
-        val y1 = y0 - rowHitRect.top
-        val keyHitRect = Rect()
-        val key = row.children.filterIsInstance<KeyView>().find {
-            it.getHitRect(keyHitRect)
-            keyHitRect.contains(x1, y1)
-        } ?: return null
-        keyHitRect.offset(rowHitRect.left, rowHitRect.top)
-        return TouchTarget(key, keyHitRect)
+        var matchedRow: ConstraintLayout? = null
+        for (i in keyRows.indices) {
+            val candidateRow = keyRows[i]
+            candidateRow.getHitRect(scratchRowHitRect)
+            if (scratchRowHitRect.contains(x0, y0)) {
+                matchedRow = candidateRow
+                break
+            }
+        }
+        val row = matchedRow ?: return null
+        val x1 = x0 - scratchRowHitRect.left
+        val y1 = y0 - scratchRowHitRect.top
+        for (i in 0 until row.childCount) {
+            val child = row.getChildAt(i) as? KeyView ?: continue
+            child.getHitRect(scratchKeyHitRect)
+            if (scratchKeyHitRect.contains(x1, y1)) {
+                scratchKeyHitRect.offset(scratchRowHitRect.left, scratchRowHitRect.top)
+                return TouchTarget(child, Rect(scratchKeyHitRect))
+            }
+        }
+        return null
     }
 
     private fun dispatchMotionEventToTarget(
@@ -425,7 +473,20 @@ abstract class BaseKeyboard(
             event.metaState, event.xPrecision, event.yPrecision,
             event.deviceId, event.edgeFlags
         )
-        target.view.dispatchTouchEvent(e)
+        try {
+            target.view.dispatchTouchEvent(e)
+        } finally {
+            e.recycle()
+        }
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        spatialModel.onDispatchTouchEvent(ev)
+        return try {
+            super.dispatchTouchEvent(ev)
+        } finally {
+            spatialModel.endDispatchTouchEvent()
+        }
     }
 
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
@@ -536,6 +597,7 @@ abstract class BaseKeyboard(
 
     open fun onDetach() {
         releaseAllTouchTargets()
+        spatialModel.invalidateLayout()
     }
 
 }

@@ -45,6 +45,8 @@ class PopupEntryUi(override val ctx: Context, theme: Theme, keyHeight: Int, radi
     }
 
     fun setText(text: String) {
-        textView.text = text
+        if (textView.text != text) {
+            textView.text = text
+        }
     }
 }

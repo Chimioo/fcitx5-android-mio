@@ -78,6 +78,9 @@ FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, offsetCandidatePage,
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, triggerCandidateListTabAction,
                              void(int))
 
+FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidateTabsEnabled,
+                             std::vector<CandidateActionEntity>(bool))
+
 FCITX_ADDON_DECLARE_FUNCTION(AndroidFrontend, setCandidateListCallback,
                              void(const CandidateListCallback &))
 

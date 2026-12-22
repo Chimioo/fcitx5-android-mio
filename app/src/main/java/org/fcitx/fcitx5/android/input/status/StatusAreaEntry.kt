@@ -21,7 +21,9 @@ sealed class StatusAreaEntry(
             ReloadConfig,
             Keyboard,
             ThemeList,
-            RecenterFloatingKeyboard
+            LearningExtension,
+            RecenterFloatingKeyboard,
+            CommonPhrase
         }
     }
 

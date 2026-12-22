@@ -15,6 +15,7 @@ import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.main.ClipboardAddCategoryActivity
 import org.fcitx.fcitx5.android.ui.main.ClipboardEditActivity
 import org.fcitx.fcitx5.android.ui.main.MainActivity
+import org.fcitx.fcitx5.android.ui.main.PhraseEditActivity
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import kotlin.system.exitProcess
 
@@ -59,6 +60,24 @@ object AppUtil {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
+
+    fun launchPhraseEdit(context: Context, id: Int = -1, category: String = "") {
+        context.startActivity<PhraseEditActivity> {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(PhraseEditActivity.ENTRY_ID, id)
+            putExtra(PhraseEditActivity.CATEGORY, category)
+        }
+    }
+
+    fun launchPhraseAddCategory(context: Context) {
+        context.startActivity<ClipboardAddCategoryActivity> {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            putExtra(ClipboardAddCategoryActivity.IS_PHRASE, true)
+        }
+    }
+
+    fun launchMainToCommonPhrase(context: Context) =
+        launchMainToDest(context, SettingsRoute.CommonPhrase)
 
     fun exit() {
         exitProcess(0)

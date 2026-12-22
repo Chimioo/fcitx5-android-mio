@@ -147,7 +147,7 @@ class VoiceInputController(
                         val delta = stableText.substring(committedText.length)
                         committedText = stableText
                         service.lifecycleScope.launch {
-                            service.commitText(delta)
+                            service.commitText(delta, recordInConversation = true, pulseTwin = true)
                         }
                     }
                 }
@@ -171,7 +171,7 @@ class VoiceInputController(
                                 val t = lastShownText.ifBlank { stableText + currentPartial }
                                 if (t.length > committedText.length) {
                                     val delta = t.substring(committedText.length)
-                                    service.commitText(delta)
+                                    service.commitText(delta, recordInConversation = true, pulseTwin = true)
                                     committedText = t
                                 }
                             }
@@ -202,7 +202,7 @@ class VoiceInputController(
             val t = lastShownText.ifBlank { stableText + currentPartial }
             if (t.length > committedText.length) {
                 val delta = t.substring(committedText.length)
-                service.commitText(delta)
+                service.commitText(delta, recordInConversation = true, pulseTwin = true)
                 committedText = t
             }
             stableText = ""

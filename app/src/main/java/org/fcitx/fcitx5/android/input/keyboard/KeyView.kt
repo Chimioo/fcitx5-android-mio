@@ -119,6 +119,10 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
         isDuplicateParentStateEnabled = true
     }
 
+    /** Inner visual key cap view used for spatial centroid geometry (unaffected by expandKeypressArea). */
+    val spatialKeyCapView: View
+        get() = appearanceView
+
     init {
         // trigger setEnabled(true)
         isEnabled = true
@@ -224,9 +228,13 @@ abstract class KeyView(ctx: Context, val theme: Theme, val def: KeyDef.Appearanc
             val w = right - left
             val h = bottom - top
             val layoutWidth = (w * (1f - layoutMarginLeft - layoutMarginRight)).roundToInt()
-            appearanceView.updateLayoutParams<LayoutParams> {
-                leftMargin = (w * layoutMarginLeft).roundToInt()
-                rightMargin = (w * layoutMarginRight).roundToInt()
+            val newLeftMargin = (w * layoutMarginLeft).roundToInt()
+            val newRightMargin = (w * layoutMarginRight).roundToInt()
+            val lp = appearanceView.layoutParams as LayoutParams
+            if (lp.leftMargin != newLeftMargin || lp.rightMargin != newRightMargin) {
+                lp.leftMargin = newLeftMargin
+                lp.rightMargin = newRightMargin
+                appearanceView.layoutParams = lp
             }
             // sets `measuredWidth` and `measuredHeight` of `AppearanceView`
             // https://developer.android.com/guide/topics/ui/how-android-draws#measure

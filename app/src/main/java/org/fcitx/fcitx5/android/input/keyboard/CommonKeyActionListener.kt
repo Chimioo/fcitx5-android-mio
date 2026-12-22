@@ -94,11 +94,27 @@ class CommonKeyActionListener :
     val listener by lazy {
         KeyActionListener { action, _ ->
             when (action) {
-                is FcitxKeyAction -> service.postFcitxJob {
-                    sendKey(action.act, action.states.states, action.code)
+                is FcitxKeyAction -> {
+                    val ch = action.act.firstOrNull()
+                    val isComposeChar = action.act.length == 1 && ch != null &&
+                        (ch in 'a'..'z' || ch in 'A'..'Z' || ch == '\'')
+                    val postFn: (suspend FcitxAPI.() -> Unit) -> Unit = if (isComposeChar) {
+                        { block -> service.postFcitxKeyJob(block) }
+                    } else {
+                        // Punctuation / commit keys must NEVER increment pendingComposeJobs,
+                        // so typing `<word> + punctuation` runs neural rerank before committing!
+                        { block -> service.postFcitxJob(block) }
+                    }
+                    postFn {
+                        sendKey(action.act, action.states.states, action.code)
+                    }
                 }
-                is SymAction -> service.postFcitxJob {
-                    sendKey(action.sym, action.states)
+                is SymAction -> {
+                    // Space / Return / Backspace / Arrows are NOT composing letter keys;
+                    // route through postFcitxJob so `<letter> + Space` never suppresses rerank!
+                    service.postFcitxJob {
+                        sendKey(action.sym, action.states)
+                    }
                 }
                 is CommitAction -> service.postFcitxJob {
                     commitAndReset()

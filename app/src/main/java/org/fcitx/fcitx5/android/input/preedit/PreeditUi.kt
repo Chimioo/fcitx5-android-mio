@@ -10,6 +10,7 @@ import android.graphics.drawable.ShapeDrawable
 import android.graphics.drawable.shapes.RectShape
 import android.text.Spanned
 import android.text.SpannedString
+import android.text.TextUtils
 import android.text.style.DynamicDrawableSpan
 import android.view.View
 import android.widget.TextView
@@ -47,12 +48,18 @@ open class PreeditUi(
     private fun createTextView() = textView {
         setTextColor(theme.keyTextColor)
         textSize = 16f
+        maxLines = 3
+        ellipsize = TextUtils.TruncateAt.START
         setupTextView?.invoke(this)
     }
 
     private val upView = createTextView()
 
     private val downView = createTextView()
+
+    private var lastPreedit: org.fcitx.fcitx5.android.core.FormattedText? = null
+    private var lastAuxUp: org.fcitx.fcitx5.android.core.FormattedText? = null
+    private var lastAuxDown: org.fcitx.fcitx5.android.core.FormattedText? = null
 
     var visible = false
         private set
@@ -68,6 +75,20 @@ open class PreeditUi(
     }
 
     fun update(inputPanel: FcitxEvent.InputPanelEvent.Data) {
+        val prevPreedit = lastPreedit
+        val prevAuxUp = lastAuxUp
+        val prevAuxDown = lastAuxDown
+        if (prevPreedit != null && prevAuxUp != null && prevAuxDown != null &&
+            prevPreedit.cursor == inputPanel.preedit.cursor &&
+            prevPreedit.spanEquals(inputPanel.preedit) &&
+            prevAuxUp.spanEquals(inputPanel.auxUp) &&
+            prevAuxDown.spanEquals(inputPanel.auxDown)
+        ) {
+            return
+        }
+        lastPreedit = inputPanel.preedit
+        lastAuxUp = inputPanel.auxUp
+        lastAuxDown = inputPanel.auxDown
         val activeBkg = theme.genericActiveBackgroundColor
         val upString: SpannedString
         val upCursor: Int

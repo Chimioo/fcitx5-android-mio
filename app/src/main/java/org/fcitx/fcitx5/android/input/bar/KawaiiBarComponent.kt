@@ -33,6 +33,7 @@ import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent.CandidateListEvent
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.clipboard.db.ClipboardEntry
+import org.fcitx.fcitx5.android.data.phrase.PhraseManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -50,11 +51,16 @@ import org.fcitx.fcitx5.android.input.bar.ui.IdleUi
 import org.fcitx.fcitx5.android.input.bar.ui.TitleUi
 import org.fcitx.fcitx5.android.input.bar.ui.ToolButton
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
+import org.fcitx.fcitx5.android.learning.LearningFeature
+import org.fcitx.fcitx5.android.learning.LearningIdleBarHandle
 import org.fcitx.fcitx5.android.input.candidates.expanded.ExpandedCandidateStyle
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.FlexboxExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.expanded.window.GridExpandedCandidateWindow
 import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateComponent
+import org.fcitx.fcitx5.android.input.clipboard.ClipboardEntityRecognizer
 import org.fcitx.fcitx5.android.input.clipboard.ClipboardWindow
+import org.fcitx.fcitx5.android.input.phrase.PhraseEntryLocation
+import org.fcitx.fcitx5.android.input.phrase.PhraseWindow
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.inputMethodService
@@ -109,10 +115,16 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     private val showVoiceInputButton by prefs.keyboard.showVoiceInputButton
     private val preferredVoiceInput by prefs.keyboard.preferredVoiceInput
     private val isVoiceInputEnabled by prefs.voice.isVoiceInputEnabled
+    private val phraseEntryLocation = prefs.commonPhrase.phraseEntryLocation
 
     private var clipboardTimeoutJob: Job? = null
+    private var voiceActiveJob: Job? = null
+    private var voiceStatusJob: Job? = null
 
     private var isClipboardFresh: Boolean = false
+    private var clipboardCommitText: String = ""
+    private var currentEditorInputType: Int = 0
+    private var isSensitiveField: Boolean = false
     private var isInlineSuggestionPresent: Boolean = false
     private var isCapabilityFlagsPassword: Boolean = false
     private var isKeyboardLayoutNumber: Boolean = false
@@ -122,20 +134,46 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
 
     private var numberRowState = NumberRowState.Auto
 
+    private fun updateClipboardPillText(entry: ClipboardEntry) {
+        if (entry.text.isEmpty()) {
+            isClipboardFresh = false
+            clipboardCommitText = ""
+            return
+        }
+        if (entry.sensitive && clipboardMaskSensitive) {
+            clipboardCommitText = entry.text
+            idleUi.clipboardUi.text.text = ClipboardEntry.BULLET.repeat(min(42, entry.text.length))
+            isClipboardFresh = true
+            return
+        }
+        val entity = if (!entry.sensitive) {
+            ClipboardEntityRecognizer.selectBestEntityForEditor(entry.text, currentEditorInputType)
+        } else {
+            null
+        }
+        if (entity != null) {
+            clipboardCommitText = entity.value
+            val prefix = when (entity.type) {
+                ClipboardEntityRecognizer.EntityType.VERIFICATION_CODE -> "验证码 "
+                ClipboardEntityRecognizer.EntityType.EMAIL -> "邮箱 "
+                ClipboardEntityRecognizer.EntityType.URL -> "链接 "
+                ClipboardEntityRecognizer.EntityType.NUMBER -> "数字 "
+            }
+            idleUi.clipboardUi.text.text = (prefix + entity.value).take(42)
+        } else {
+            clipboardCommitText = entry.text
+            idleUi.clipboardUi.text.text = entry.text.take(42)
+        }
+        isClipboardFresh = true
+    }
+
     @Keep
     private val onClipboardUpdateListener =
         ClipboardManager.OnClipboardUpdateListener {
             if (!clipboardSuggestion.getValue()) return@OnClipboardUpdateListener
             service.lifecycleScope.launch {
-                if (it.text.isEmpty()) {
-                    isClipboardFresh = false
-                } else {
-                    idleUi.clipboardUi.text.text = if (it.sensitive && clipboardMaskSensitive) {
-                        ClipboardEntry.BULLET.repeat(min(42, it.text.length))
-                    } else {
-                        it.text.take(42)
-                    }
-                    isClipboardFresh = true
+                updateClipboardPillText(it)
+                if (isClipboardFresh) {
                     launchClipboardTimeoutJob()
                 }
                 evalIdleUiState()
@@ -165,6 +203,13 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
         }
 
+    @Keep
+    private val onPhraseEntryLocationListener =
+        ManagedPreference.OnChangeListener<PhraseEntryLocation> { _, it ->
+            idleUi.buttonsUi.phraseButton.visibility =
+                if (it == PhraseEntryLocation.Toolbar) View.VISIBLE else View.GONE
+        }
+
     private fun launchClipboardTimeoutJob() {
         clipboardTimeoutJob?.cancel()
         val timeout = clipboardItemTimeout.getValue() * 1000L
@@ -190,7 +235,12 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
              * isToolbarManuallyToggled |  true |   Empty | Toolbar
              *                          | false | Toolbar |   Empty
              */
-            expandToolbarByDefault == isToolbarManuallyToggled -> IdleUi.State.Empty
+            expandToolbarByDefault == isToolbarManuallyToggled ->
+                if (learningOverlayHandle?.hasContent == true && !isSensitiveField && !isCapabilityFlagsPassword) {
+                    IdleUi.State.LearningOverlay
+                } else {
+                    IdleUi.State.Empty
+                }
             else -> IdleUi.State.Toolbar
         }
         if (newState == idleUi.currentState) return
@@ -269,11 +319,17 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         service.toggleVoiceInput()
     }
 
+    private val learningOverlayHandle: LearningIdleBarHandle? by lazy {
+        LearningFeature.createIdleBarHandle(context, theme, service) {
+            evalIdleUiState()
+        }
+    }
+
     private val idleUi: IdleUi by lazy {
-        IdleUi(context, theme, popup, commonKeyActionListener).apply {
+        IdleUi(context, theme, popup, commonKeyActionListener, learningOverlayHandle?.view).apply {
             menuButton.setOnClickListener {
                 when (idleUi.currentState) {
-                    IdleUi.State.Empty -> {
+                    IdleUi.State.Empty, IdleUi.State.LearningOverlay -> {
                         isToolbarManuallyToggled = !expandToolbarByDefault
                         evalIdleUiState(fromUser = true)
                     }
@@ -300,6 +356,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
             }
             buttonsUi.apply {
                 undoButton.setOnClickListener {
+                    LearningFeature.onExternalUndo(service)
                     service.sendCombinationKeyEvents(KeyEvent.KEYCODE_Z, ctrl = true)
                 }
                 redoButton.setOnClickListener {
@@ -311,18 +368,25 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 clipboardButton.setOnClickListener {
                     windowManager.attachWindow(ClipboardWindow())
                 }
+                phraseButton.visibility =
+                    if (phraseEntryLocation.getValue() == PhraseEntryLocation.Toolbar) View.VISIBLE else View.GONE
+                phraseButton.setOnClickListener {
+                    windowManager.attachWindow(PhraseWindow())
+                }
                 moreButton.setOnClickListener {
                     windowManager.attachWindow(StatusAreaWindow())
                 }
             }
             clipboardUi.suggestionView.apply {
                 setOnClickListener {
-                    ClipboardManager.lastEntry?.let {
-                        service.commitText(it.text)
+                    val toCommit = clipboardCommitText.ifEmpty { ClipboardManager.lastEntry?.text.orEmpty() }
+                    if (toCommit.isNotEmpty()) {
+                        service.commitText(toCommit)
                     }
                     clipboardTimeoutJob?.cancel()
                     clipboardTimeoutJob = null
                     isClipboardFresh = false
+                    clipboardCommitText = ""
                     evalIdleUiState()
                 }
                 setOnLongClickListener {
@@ -415,13 +479,21 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         view.displayedChild = index
     }
 
+    private val keyGlowEffectPref = ThemeManager.prefs.keyGlowEffect
+    private val keyGlowChangeListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        updateBarBackground()
+    }
+
+    private fun updateBarBackground() {
+        view.backgroundColor =
+            if (ThemeManager.prefs.keyBorder.getValue() || keyGlowEffectPref.getValue()) Color.TRANSPARENT
+            else theme.barColor.alphaPercent(
+                100 - ThemeManager.prefs.keyboardOpacity.getValue().coerceIn(0, 100)
+            )
+    }
+
     override val view by lazy {
         ViewAnimator(context).apply {
-            backgroundColor =
-                if (ThemeManager.prefs.keyBorder.getValue()) Color.TRANSPARENT
-                else theme.barColor.alphaPercent(
-                    100 - ThemeManager.prefs.keyboardOpacity.getValue().coerceIn(0, 100)
-                )
             add(idleUi.root, lParams(matchParent, matchParent))
             add(candidateUi.root, lParams(matchParent, matchParent))
             add(titleUi.root, lParams(matchParent, matchParent))
@@ -429,6 +501,8 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     override fun onScopeSetupFinished(scope: DynamicScope) {
+        updateBarBackground()
+        keyGlowEffectPref.registerOnChangeListener(keyGlowChangeListener)
         ClipboardManager.lastEntry?.let {
             val now = System.currentTimeMillis()
             val clipboardTimeout = clipboardItemTimeout.getValue() * 1000L
@@ -438,10 +512,11 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
         ClipboardManager.addOnUpdateListener(onClipboardUpdateListener)
         clipboardSuggestion.registerOnChangeListener(onClipboardSuggestionUpdateListener)
+        phraseEntryLocation.registerOnChangeListener(onPhraseEntryLocationListener)
         clipboardItemTimeout.registerOnChangeListener(onClipboardTimeoutUpdateListener)
 
         // 麦克风图标与录音逻辑直接同步（不依赖 voiceInputStatus）
-        service.lifecycleScope.launch {
+        voiceActiveJob = service.lifecycleScope.launch {
             service.voiceInputActive.collect { active ->
                 if (isVoiceInputEnabled && showVoiceInputButton) {
                     idleUi.setVoiceInputActive(active)
@@ -457,7 +532,7 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
                 }
             }
         }
-        service.lifecycleScope.launch {
+        voiceStatusJob = service.lifecycleScope.launch {
             service.voiceInputStatus.collect { status ->
                 // 更新语音状态 UI
                 when (status) {
@@ -482,22 +557,47 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
         }
     }
 
+    fun onDetached() {
+        learningOverlayHandle?.onDetached()
+        clipboardTimeoutJob?.cancel()
+        clipboardTimeoutJob = null
+        voiceActiveJob?.cancel()
+        voiceActiveJob = null
+        voiceStatusJob?.cancel()
+        voiceStatusJob = null
+        ClipboardManager.removeOnUpdateListener(onClipboardUpdateListener)
+        clipboardSuggestion.unregisterOnChangeListener(onClipboardSuggestionUpdateListener)
+        phraseEntryLocation.unregisterOnChangeListener(onPhraseEntryLocationListener)
+        clipboardItemTimeout.unregisterOnChangeListener(onClipboardTimeoutUpdateListener)
+    }
+
     override fun onStartInput(info: EditorInfo, capFlags: CapabilityFlags) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             idleUi.privateMode(info.imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING))
         }
-        isCapabilityFlagsPassword = toolbarNumRowOnPassword && capFlags.has(CapabilityFlag.Password)
+        val isPassword = capFlags.has(CapabilityFlag.Password)
+        isSensitiveField = capFlags.has(CapabilityFlag.PasswordOrSensitive)
+        currentEditorInputType = info.inputType
+        isCapabilityFlagsPassword = toolbarNumRowOnPassword && isPassword
         isInlineSuggestionPresent = false
         isKeyboardLayoutNumber = false
         numberRowState = NumberRowState.Auto
+        if (isClipboardFresh) {
+            ClipboardManager.lastEntry?.let { updateClipboardPillText(it) }
+        }
+        refreshLearningOverlay(info)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             idleUi.inlineSuggestionsBar.clear()
         }
-        voiceInputSubtype = InputMethodUtil.findVoiceSubtype(preferredVoiceInput)
-        val shouldShowVoiceInput = if (isVoiceInputEnabled) {
-            showVoiceInputButton && !capFlags.has(CapabilityFlag.Password)
+        val shouldShowVoiceInput = if (!showVoiceInputButton || isPassword || isSensitiveField) {
+            voiceInputSubtype = null
+            false
+        } else if (isVoiceInputEnabled) {
+            voiceInputSubtype = null
+            true
         } else {
-            showVoiceInputButton && voiceInputSubtype != null && !capFlags.has(CapabilityFlag.Password)
+            voiceInputSubtype = InputMethodUtil.findVoiceSubtype(preferredVoiceInput)
+            voiceInputSubtype != null
         }
         idleUi.setHideKeyboardIsVoiceInput(
             shouldShowVoiceInput,
@@ -512,6 +612,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     }
 
     override fun onPreeditEmptyStateUpdate(empty: Boolean) {
+        if (!empty) {
+            learningOverlayHandle?.clear()
+            evalIdleUiState()
+        }
         barStateMachine.push(PreeditUpdated, PreeditEmpty to empty)
     }
 
@@ -603,6 +707,10 @@ class KawaiiBarComponent : UniqueViewComponent<KawaiiBarComponent, FrameLayout>(
     fun onKeyboardLayoutSwitched(isNumber: Boolean) {
         isKeyboardLayoutNumber = isNumber
         evalIdleUiState()
+    }
+
+    fun refreshLearningOverlay(info: EditorInfo? = null) {
+        learningOverlayHandle?.refresh(info, isSensitiveField, isCapabilityFlagsPassword)
     }
 
 }

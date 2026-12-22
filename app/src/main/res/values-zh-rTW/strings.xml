@@ -120,6 +120,9 @@
     <string name="theme">主題</string>
     <string name="recenter_floating_keyboard">回到螢幕中心</string>
     <string name="key_ripple_effect">啟用按鍵水波紋特效</string>
+    <string name="key_glow_effect">啟用鍵底光圈擴散特效</string>
+    <string name="key_glow_follow_theme">光圈顏色跟隨主題</string>
+    <string name="key_glow_custom_color">自訂光圈顏色（十六進制）</string>
     <string name="key_border">啟用按鍵邊框</string>
     <string name="brightness">亮度</string>
     <string name="key_radius">按鍵圓角半徑</string>

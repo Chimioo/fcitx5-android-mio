@@ -120,6 +120,9 @@
     <string name="theme">Theme</string>
     <string name="recenter_floating_keyboard">Recenter keyboard</string>
     <string name="key_ripple_effect">Enable key ripple effect</string>
+    <string name="key_glow_effect">Enable key glow ring effect</string>
+    <string name="key_glow_follow_theme">Glow color follows theme</string>
+    <string name="key_glow_custom_color">Custom glow color (hex)</string>
     <string name="key_border">Enable key border</string>
     <string name="brightness">Brightness</string>
     <string name="key_radius">Key radius</string>
@@ -417,4 +420,23 @@
     <string name="sync_clipboard_unsupported_type">Remote type \"%1$s\" is not supported</string>
     <string name="sync_clipboard_not_configured">SyncClipboard server URL is not configured</string>
     <string name="sync_clipboard_error">Sync failed: %1$s</string>
+    <string name="clipboard_single_column">Single-column clipboard</string>
+    <string name="clipboard_entity_recognition">Recognize clipboard content</string>
+    <string name="clipboard_entity_recognition_summary">Detect numbers, verification codes, emails, and URLs</string>
+    <string name="clipboard_entity_code">Code</string>
+    <string name="clipboard_entity_url">URL</string>
+    <string name="clipboard_entity_email">Email</string>
+    <string name="clipboard_entity_number">Number</string>
+    <string name="common_phrase">Common phrases</string>
+    <string name="add_common_phrase">Add common phrase</string>
+    <string name="edit_common_phrase">Edit common phrase</string>
+    <string name="common_phrase_text_hint">Common phrase content</string>
+    <string name="common_phrase_empty">No common phrases yet.\nTap + to add one.</string>
+    <string name="common_phrase_list">Common phrases list</string>
+    <string name="phrase_return_after_insert">Return to keyboard after inserting</string>
+    <string name="phrase_single_column">Single-column common phrases</string>
+    <string name="phrase_copied">Copied to clipboard</string>
+    <string name="phrase_entry_location">Common phrase button location</string>
+    <string name="phrase_entry_toolbar">Toolbar</string>
+    <string name="phrase_entry_more_menu">More menu</string>
 </resources>

@@ -27,6 +27,9 @@ import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.editorinfo.EditorInfoWindow
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
+import org.fcitx.fcitx5.android.input.phrase.PhraseEntryLocation
+import org.fcitx.fcitx5.android.input.phrase.PhraseWindow
+import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.CommonPhrase
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.InputMethod
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.Keyboard
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.RecenterFloatingKeyboard
@@ -34,6 +37,7 @@ import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.Reload
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry.Android.Type.ThemeList
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.utils.AppUtil
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.mechdancer.dependency.manager.must
@@ -79,6 +83,16 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                 Keyboard
             )
         )
+        LearningFeature.appendStatusAreaEntries(service, context, list)
+        if (AppPrefs.getInstance().commonPhrase.phraseEntryLocation.getValue() == PhraseEntryLocation.MoreMenu) {
+            list.add(
+                StatusAreaEntry.Android(
+                    context.getString(R.string.common_phrase),
+                    R.drawable.ic_baseline_format_quote_24,
+                    CommonPhrase
+                )
+            )
+        }
         if (inputView.isFloatingKeyboardActive) {
             list.add(
                 StatusAreaEntry.Android(
@@ -159,11 +173,16 @@ class StatusAreaWindow : InputWindow.ExtendedInputWindow<StatusAreaWindow>(),
                                 Toast.makeText(service, R.string.done, Toast.LENGTH_SHORT).show()
                             }
                         }
+                        StatusAreaEntry.Android.Type.LearningExtension ->
+                            LearningFeature.handleStatusAreaClick(service, context, view, windowManager)
                         Keyboard -> AppUtil.launchMainToKeyboard(context)
                         ThemeList -> AppUtil.launchMainToThemeList(context)
                         RecenterFloatingKeyboard -> {
                             inputView.centerFloatingKeyboard()
                             windowManager.attachWindow(KeyboardWindow)
+                        }
+                        CommonPhrase -> {
+                            windowManager.attachWindow(PhraseWindow())
                         }
                     }
                 }

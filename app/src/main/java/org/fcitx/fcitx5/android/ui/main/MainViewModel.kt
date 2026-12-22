@@ -21,7 +21,9 @@ class MainViewModel : ViewModel() {
 
     val toolbarButton = MutableLiveData(ButtonMode.NONE)
 
-    val fcitx: FcitxConnection = FcitxDaemon.connect(javaClass.name)
+    private val daemonClientName = "${javaClass.name}@${System.identityHashCode(this)}"
+
+    val fcitx: FcitxConnection = FcitxDaemon.connect(daemonClientName)
 
     fun setToolbarTitle(title: String) {
         toolbarTitle.value = title
@@ -36,6 +38,6 @@ class MainViewModel : ViewModel() {
     }
 
     override fun onCleared() {
-        FcitxDaemon.disconnect(javaClass.name)
+        FcitxDaemon.disconnect(daemonClientName)
     }
 }

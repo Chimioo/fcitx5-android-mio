@@ -21,7 +21,7 @@ class ThemeSerializationTest {
     fun preservation() {
         val fakeCustomTheme =
             ThemePreset
-                .TransparentDark
+                .PixelDark
                 .deriveCustomBackground("", "", "")
 
         val (decoded, migrated) = fakeCustomTheme.toJson().toCustomTheme()
@@ -98,7 +98,12 @@ class ThemeSerializationTest {
             }
         """.trimIndent()
         val (decoded, migrated) = raw.toCustomTheme()
-        Assert.assertEquals("Migration shouldn't happen", false, migrated)
-        Assert.assertEquals("Round trip", decoded, decoded.toJson().toCustomTheme().first)
+        Assert.assertTrue("2.0 needs the candidate colors introduced in 2.1", migrated)
+        Assert.assertEquals(decoded.keyTextColor, decoded.candidateTextColor)
+        Assert.assertEquals(decoded.keyTextColor, decoded.candidateLabelColor)
+        Assert.assertEquals(decoded.altKeyTextColor, decoded.candidateCommentColor)
+        val (roundTrip, migratedAgain) = decoded.toJson().toCustomTheme()
+        Assert.assertFalse("Current themes must not migrate twice", migratedAgain)
+        Assert.assertEquals("Round trip", decoded, roundTrip)
     }
 }

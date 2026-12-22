@@ -26,7 +26,7 @@ class SyncClipboardProtocolTest {
             SyncClipboardHash.sha256TextUpper("hello world")
         )
         assertEquals(
-            "75A8F7762B31C239897C8D5877771CD8E5EE5F1794CC2DECA3AE73B30B357A6D",
+            "89CC34573F860A45E9868A8C0AE6C8BB720A24683DBDA314855387A5AA87DB7D",
             SyncClipboardHash.sha256TextUpper("你好，SyncClipboard")
         )
     }

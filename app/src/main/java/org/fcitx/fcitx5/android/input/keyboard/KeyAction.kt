@@ -14,7 +14,8 @@ sealed class KeyAction {
     data class FcitxKeyAction(
         val act: String,
         val code: Int = ScancodeMapping.charToScancode(act[0]),
-        val states: KeyStates = KeyStates.Virtual
+        val states: KeyStates = KeyStates.Virtual,
+        val tapData: TapSpatialData? = null
     ) : KeyAction()
 
     data class SymAction(val sym: KeySym, val states: KeyStates = KeyStates.Virtual) : KeyAction()

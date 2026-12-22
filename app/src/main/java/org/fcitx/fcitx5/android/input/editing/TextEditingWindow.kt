@@ -18,6 +18,7 @@ import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.input.wm.InputWindow
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.mechdancer.dependency.manager.must
 
 class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
@@ -78,6 +79,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
             cutButton.setOnClickListener {
                 // deactivate select button after operation
                 userSelection = false
+                LearningFeature.onExternalUndo(service)
                 service.currentInputConnection?.performContextMenuAction(android.R.id.cut)
             }
             copyButton.setOnClickListener {
@@ -90,6 +92,7 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
             }
             backspaceButton.onClickWithRepeating {
                 userSelection = false
+                LearningFeature.onExternalUndo(service)
                 service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             clipboardButton.setOnClickListener {

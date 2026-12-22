@@ -55,7 +55,12 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
     @Volatile
     private var longPressTriggered = false
     var longPressEnabled = false
-    private var longPressJob: Job? = null
+    private val longPressRunnable = Runnable {
+        if (longPressFeedbackEnabled) {
+            InputFeedbacks.hapticFeedback(this@CustomGestureView, true)
+        }
+        longPressTriggered = performLongClick()
+    }
 
     @Volatile
     var longPressFeedbackEnabled = true
@@ -115,8 +120,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
         touchMovedOutside = false
         if (longPressEnabled) {
             longPressTriggered = false
-            longPressJob?.cancel()
-            longPressJob = null
+            removeCallbacks(longPressRunnable)
         }
         if (repeatEnabled) {
             repeatStarted = false
@@ -159,14 +163,8 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 InputFeedbacks.soundEffect(soundEffect)
                 dispatchGestureEvent(GestureType.Down, x, y)
                 if (longPressEnabled) {
-                    longPressJob?.cancel()
-                    longPressJob = lifecycleScope.launch {
-                        delay(longPressDelay.toLong())
-                        if (longPressFeedbackEnabled) {
-                            InputFeedbacks.hapticFeedback(this@CustomGestureView, true)
-                        }
-                        longPressTriggered = performLongClick()
-                    }
+                    removeCallbacks(longPressRunnable)
+                    postDelayed(longPressRunnable, longPressDelay.toLong())
                 }
                 if (repeatEnabled) {
                     repeatJob?.cancel()
@@ -178,7 +176,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                             lastTriggerTime = SystemClock.uptimeMillis()
                             onRepeatListener?.invoke(this@CustomGestureView)
                             val t = lastTriggerTime + RepeatInterval - SystemClock.uptimeMillis()
-                            if (t > 0) delay(t)
+                            delay(t.coerceAtLeast(1L))
                         }
                     }
                 }
@@ -220,8 +218,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 if (!touchMovedOutside && !pointInView(x, y)) {
                     touchMovedOutside = true
                     if (longPressEnabled) {
-                        longPressJob?.cancel()
-                        longPressJob = null
+                        removeCallbacks(longPressRunnable)
                     }
                     if (repeatEnabled) {
                         repeatJob?.cancel()
@@ -282,8 +279,7 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
                 swipeRepeatTriggered = true
             }
             if (longPressEnabled && !longPressTriggered) {
-                longPressJob?.cancel()
-                longPressJob = null
+                removeCallbacks(longPressRunnable)
             }
             if (repeatEnabled && !repeatStarted) {
                 repeatJob?.cancel()
@@ -301,6 +297,13 @@ open class CustomGestureView(ctx: Context) : FrameLayout(ctx) {
             }
         }
         return count
+    }
+
+    override fun onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable)
+        repeatJob?.cancel()
+        repeatJob = null
+        super.onDetachedFromWindow()
     }
 
     override fun setOnLongClickListener(l: OnLongClickListener?) {

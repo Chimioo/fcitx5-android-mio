@@ -18,6 +18,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.preference.PreferenceCategory
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.ui.common.PaddingPreferenceFragment
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
 import org.fcitx.fcitx5.android.utils.Const
 import org.fcitx.fcitx5.android.utils.addCategory
@@ -99,6 +100,14 @@ class MainFragment : PaddingPreferenceFragment() {
                     R.drawable.ic_baseline_list_alt_24,
                     SettingsRoute.CandidatesWindow
                 )
+                LearningFeature.dashboardEntry(requireContext())?.let { entry ->
+                    addPreference(
+                        title = entry.title,
+                        icon = R.drawable.ic_baseline_tune_24
+                    ) {
+                        entry.open(requireContext())
+                    }
+                }
                 addDestinationPreference(
                     R.string.clipboard,
                     R.drawable.ic_clipboard,

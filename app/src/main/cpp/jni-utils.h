@@ -7,9 +7,93 @@
 
 #include <jni.h>
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 
-void throwJavaException(JNIEnv *env, const char *msg) {
+inline jstring newJStringFromStdUtf8(JNIEnv *env, std::string_view utf8) {
+    if (!env) return nullptr;
+    std::u16string u16;
+    u16.reserve(utf8.size());
+    size_t i = 0;
+    const size_t n = utf8.size();
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(utf8[i]);
+        uint32_t cp = 0xFFFDU;
+        if (c < 0x80U) {
+            cp = c;
+            i += 1;
+        } else if ((c & 0xE0U) == 0xC0U && i + 1 < n) {
+            cp = ((c & 0x1FU) << 6) | (static_cast<unsigned char>(utf8[i + 1]) & 0x3FU);
+            i += 2;
+        } else if ((c & 0xF0U) == 0xE0U && i + 2 < n) {
+            cp = ((c & 0x0FU) << 12) |
+                 ((static_cast<unsigned char>(utf8[i + 1]) & 0x3FU) << 6) |
+                 (static_cast<unsigned char>(utf8[i + 2]) & 0x3FU);
+            i += 3;
+        } else if ((c & 0xF8U) == 0xF0U && i + 3 < n) {
+            cp = ((c & 0x07U) << 18) |
+                 ((static_cast<unsigned char>(utf8[i + 1]) & 0x3FU) << 12) |
+                 ((static_cast<unsigned char>(utf8[i + 2]) & 0x3FU) << 6) |
+                 (static_cast<unsigned char>(utf8[i + 3]) & 0x3FU);
+            i += 4;
+        } else {
+            i += 1;
+        }
+        if (cp <= 0xFFFFU) {
+            u16.push_back(static_cast<char16_t>((cp >= 0xD800U && cp <= 0xDFFFU) ? 0xFFFDU : cp));
+        } else if (cp <= 0x10FFFFU) {
+            const uint32_t v = cp - 0x10000U;
+            u16.push_back(static_cast<char16_t>(0xD800U + (v >> 10)));
+            u16.push_back(static_cast<char16_t>(0xDC00U + (v & 0x3FFU)));
+        }
+    }
+    return env->NewString(reinterpret_cast<const jchar *>(u16.data()),
+                          static_cast<jsize>(u16.size()));
+}
+
+inline std::string stdUtf8FromJString(JNIEnv *env, jstring str) {
+    if (!env || !str) return {};
+    const jsize len = env->GetStringLength(str);
+    if (len <= 0) return {};
+    const jchar *chars = env->GetStringChars(str, nullptr);
+    if (!chars) return {};
+    std::string out;
+    out.reserve(static_cast<size_t>(len) * 2);
+    for (jsize i = 0; i < len; ++i) {
+        uint32_t cp = static_cast<uint32_t>(chars[i]);
+        if (cp >= 0xD800U && cp <= 0xDBFFU && i + 1 < len) {
+            const uint32_t lo = static_cast<uint32_t>(chars[i + 1]);
+            if (lo >= 0xDC00U && lo <= 0xDFFFU) {
+                cp = 0x10000U + (((cp - 0xD800U) << 10) | (lo - 0xDC00U));
+                ++i;
+            } else {
+                cp = 0xFFFDU;
+            }
+        } else if (cp >= 0xD800U && cp <= 0xDFFFU) {
+            cp = 0xFFFDU;
+        }
+        if (cp < 0x80U) {
+            out.push_back(static_cast<char>(cp));
+        } else if (cp < 0x800U) {
+            out.push_back(static_cast<char>(0xC0U | (cp >> 6)));
+            out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+        } else if (cp < 0x10000U) {
+            out.push_back(static_cast<char>(0xE0U | (cp >> 12)));
+            out.push_back(static_cast<char>(0x80U | ((cp >> 6) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+        } else {
+            out.push_back(static_cast<char>(0xF0U | (cp >> 18)));
+            out.push_back(static_cast<char>(0x80U | ((cp >> 12) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | ((cp >> 6) & 0x3FU)));
+            out.push_back(static_cast<char>(0x80U | (cp & 0x3FU)));
+        }
+    }
+    env->ReleaseStringChars(str, chars);
+    return out;
+}
+
+inline void throwJavaException(JNIEnv *env, const char *msg) {
     jclass c = env->FindClass("java/lang/Exception");
     env->ThrowNew(c, msg);
     env->DeleteLocalRef(c);
@@ -23,17 +107,20 @@ private:
 
 public:
     CString(JNIEnv *env, jstring str)
-            : env_(env), str_(str), chr_(env->GetStringUTFChars(str, nullptr)) {}
+            : env_(env), str_(str),
+              chr_((env && str) ? env->GetStringUTFChars(str, nullptr) : nullptr) {}
 
     ~CString() {
-        env_->ReleaseStringUTFChars(str_, chr_);
+        if (env_ && str_ && chr_) {
+            env_->ReleaseStringUTFChars(str_, chr_);
+        }
     }
 
-    operator std::string() { return chr_; }
+    operator std::string() { return chr_ ? std::string(chr_) : std::string(); }
 
-    operator const char *() { return chr_; }
+    operator const char *() { return chr_ ? chr_ : ""; }
 
-    const char *operator*() { return chr_; }
+    const char *operator*() { return chr_ ? chr_ : ""; }
 };
 
 template<typename T = jobject>
@@ -61,13 +148,16 @@ private:
 
 public:
     JString(JNIEnv *env, const char *chars)
-            : env_(env), jstring_(env->NewStringUTF(chars)) {}
+            : env_(env),
+              jstring_(newJStringFromStdUtf8(env, chars ? std::string_view(chars) : std::string_view{})) {}
 
     JString(JNIEnv *env, const std::string &string)
-            : JString(env, string.c_str()) {}
+            : env_(env), jstring_(newJStringFromStdUtf8(env, string)) {}
 
     ~JString() {
-        env_->DeleteLocalRef(jstring_);
+        if (env_ && jstring_) {
+            env_->DeleteLocalRef(jstring_);
+        }
     }
 
     operator jstring() { return jstring_; }

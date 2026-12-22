@@ -11,6 +11,7 @@
 #include <fcitx-utils/i18n.h>
 
 #include "androidfrontend_public.h"
+#include "androidfrontend_learning.h"
 #include "inputcontextcache.h"
 
 namespace fcitx {
@@ -27,8 +28,18 @@ public:
     void commitString(const std::string &str, int cursor);
     void updateClientPreedit(const Text &clientPreedit);
     void updateInputPanel(const Text &preedit, const Text &auxUp, const Text &auxDown, const std::vector<CandidateActionEntity> &tabs);
-    void releaseInputContext(int uid);
+    void releaseInputContext(int uid, const AndroidInputContext *ic = nullptr);
     void updatePagedCandidate(const PagedCandidateEntity &paged);
+    AndroidFrontendLearning &learning() { return learning_; }
+    bool candidateTabsEnabled() const { return candidateTabsEnabled_; }
+    int pagingMode() const { return pagingMode_; }
+    std::vector<CandidateActionEntity> setCandidateTabsEnabled(bool enabled);
+#ifdef MIO_ENABLE_SMART_LEARNING
+    void setSurroundingText(const std::string &text, int cursor, int anchor);
+    void setCandidateRerankCallback(const CandidateRerankCallback &callback);
+    void setLearningSyncCallback(const LearningSyncCallback &callback);
+    void flushLearningSyncEvents();
+#endif
 
     void keyEvent(const Key &key, bool isRelease, int timestamp);
     void forwardKey(const Key &key, bool isRelease);
@@ -81,6 +92,7 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidatePagingMode);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, offsetCandidatePage);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, triggerCandidateListTabAction);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateTabsEnabled);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateListCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCommitStringCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPreeditCallback);
@@ -92,6 +104,12 @@ private:
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setToastCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setPagedCandidateCallback);
     FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSwitchInputMethodCallback);
+#ifdef MIO_ENABLE_SMART_LEARNING
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setSurroundingText);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setCandidateRerankCallback);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, setLearningSyncCallback);
+    FCITX_ADDON_EXPORT_FUNCTION(AndroidFrontend, flushLearningSyncEvents);
+#endif
 
     Instance *instance_;
     FocusGroup focusGroup_;
@@ -99,6 +117,8 @@ private:
     InputContextCache icCache_;
     std::vector<std::unique_ptr<HandlerTableEntry<EventHandler>>> eventHandlers_;
     int pagingMode_;
+    bool candidateTabsEnabled_ = false;
+    AndroidFrontendLearning learning_;
 
     CandidateListCallback candidateListCallback = [](const std::vector<CandidateEntity> &, const int) {};
     CommitStringCallback commitStringCallback = [](const std::string &, const int) {};

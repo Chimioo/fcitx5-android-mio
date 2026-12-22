@@ -209,7 +209,7 @@ class PopupKeyboardUi(
         newRow = limitIndex(newRow, rowCount)
         newColumn = limitIndex(newColumn, columnCount)
         val newFocus = keyOrders[newRow][newColumn]
-        if (newFocus < keyUis.size) {
+        if (newFocus < keyUis.size && newFocus != focusedIndex) {
             markInactive(focusedIndex)
             markFocus(newFocus)
             focusedIndex = newFocus

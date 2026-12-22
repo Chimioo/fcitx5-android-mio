@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
- * SPDX-FileCopyrightText: Copyright 2021-2025 Fcitx5 for Android Contributors
+ * SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
  */
 package org.fcitx.fcitx5.android.ui.main
 
@@ -9,70 +9,31 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
-import android.view.ViewGroup
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.graphics.drawable.DrawerArrowDrawable
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.updateLayoutParams
-import androidx.navigation.NavController
-import androidx.navigation.NavDestination.Companion.hasRoute
-import androidx.navigation.fragment.NavHostFragment
 import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
-import org.fcitx.fcitx5.android.databinding.ActivityMainBinding
+import org.fcitx.fcitx5.android.ui.main.miuix.MiuixSettingsCoordinator
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.MiuixDialogState
+import org.fcitx.fcitx5.android.ui.main.settings.miuix.attachMiuixSettings
 import org.fcitx.fcitx5.android.ui.setup.SetupActivity
-import org.fcitx.fcitx5.android.utils.navigateWithAnim
 import org.fcitx.fcitx5.android.utils.parcelable
 import org.fcitx.fcitx5.android.utils.startActivity
-import splitties.dimensions.dp
-import splitties.views.topPadding
 
 class MainActivity : AppCompatActivity() {
 
     private val viewModel: MainViewModel by viewModels()
 
-    private lateinit var navController: NavController
+    private lateinit var coordinator: MiuixSettingsCoordinator
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val binding = ActivityMainBinding.inflate(layoutInflater)
-        ViewCompat.setOnApplyWindowInsetsListener(binding.root) { _, windowInsets ->
-            val statusBars = windowInsets.getInsets(WindowInsetsCompat.Type.statusBars())
-            val navBars = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars())
-            binding.root.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = navBars.left
-                rightMargin = navBars.right
-            }
-            binding.toolbar.topPadding = statusBars.top
-            windowInsets
-        }
-        setContentView(binding.root)
-        setSupportActionBar(binding.toolbar)
-        // always show toolbar back arrow icon
-        supportActionBar?.setDisplayHomeAsUpEnabled(true)
-        navController = binding.navHostFragment.getFragment<NavHostFragment>().navController
-        navController.graph = SettingsRoute.createGraph(navController)
-        viewModel.toolbarTitle.observe(this) {
-            supportActionBar!!.title = it
-        }
-        viewModel.toolbarShadow.observe(this) {
-            binding.toolbar.elevation = dp(if (it) 4f else 0f)
-        }
-        navController.addOnDestinationChangedListener { _, dest, _ ->
-            dest.label?.let { viewModel.setToolbarTitle(it.toString()) }
-            if (dest.hasRoute<SettingsRoute.Theme>()) {
-                viewModel.disableToolbarShadow()
-            } else {
-                viewModel.enableToolbarShadow()
-            }
-        }
+        coordinator = MiuixSettingsCoordinator(this, viewModel.fcitx)
+        attachMiuixSettings(this, coordinator.controller)
         processIntent(intent)
         checkNotificationPermission()
     }
@@ -82,37 +43,28 @@ class MainActivity : AppCompatActivity() {
         processIntent(intent)
     }
 
-    override fun onSupportNavigateUp(): Boolean {
-        // prevent navigate up when child fragment has enabled `OnBackPressedCallback`
-        if (onBackPressedDispatcher.hasEnabledCallbacks()) {
-            onBackPressedDispatcher.onBackPressed()
-            return true
-        }
-        // "minimize" the activity if we can't go back
-        return navController.navigateUp() || super.onSupportNavigateUp() || moveTaskToBack(false)
-    }
-
     private fun processIntent(intent: Intent?) {
         val action = intent?.action ?: return
         when (action) {
             Intent.ACTION_MAIN -> if (SetupActivity.shouldShowUp()) {
                 startActivity<SetupActivity>()
             }
-            Intent.ACTION_VIEW -> intent.data?.let {
-                AlertDialog.Builder(this)
-                    .setTitle(R.string.pinyin_dict)
-                    .setMessage(R.string.whether_import_dict)
-                    .setNegativeButton(android.R.string.cancel) { _, _ -> }
-                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                        navController.popBackStack(SettingsRoute.Index, false)
-                        navController.navigateWithAnim(SettingsRoute.PinyinDict(it))
-                    }
-                    .show()
+            Intent.ACTION_VIEW -> intent.data?.let { uri ->
+                coordinator.controller.dialogState = MiuixDialogState.Confirm(
+                    title = getString(R.string.pinyin_dict),
+                    summary = getString(R.string.whether_import_dict),
+                    confirmText = getString(android.R.string.ok),
+                    cancelText = getString(android.R.string.cancel),
+                    onDismiss = { coordinator.controller.dialogState = null },
+                    onConfirm = {
+                        coordinator.controller.dialogState = null
+                        coordinator.popToIndexAndNavigate(SettingsRoute.PinyinDict(uri))
+                    },
+                )
             }
             Intent.ACTION_RUN -> {
                 val route = intent.parcelable<SettingsRoute>(EXTRA_SETTINGS_ROUTE) ?: return
-                navController.popBackStack(SettingsRoute.Index, false)
-                navController.navigateWithAnim(route)
+                coordinator.popToIndexAndNavigate(route)
             }
         }
     }
@@ -125,22 +77,21 @@ class MainActivity : AppCompatActivity() {
                 needNotifications = true
                 return
             }
-            // do not ask again if user denied the request
             if (!needNotifications) return
-            // always show a dialog to explain why we need notification permission,
-            // regardless of `shouldShowRequestPermissionRationale(...)`
-            AlertDialog.Builder(this)
-                .setIconAttribute(android.R.attr.alertDialogIcon)
-                .setTitle(R.string.notification_permission_title)
-                .setMessage(R.string.notification_permission_message)
-                .setNegativeButton(R.string.i_do_not_need_it) { _, _ ->
-                    // do not ask again if user denied the request
+            coordinator.controller.dialogState = MiuixDialogState.Confirm(
+                title = getString(R.string.notification_permission_title),
+                summary = getString(R.string.notification_permission_message),
+                confirmText = getString(R.string.grant_permission),
+                cancelText = getString(R.string.i_do_not_need_it),
+                onDismiss = {
                     needNotifications = false
-                }
-                .setPositiveButton(R.string.grant_permission) { _, _ ->
+                    coordinator.controller.dialogState = null
+                },
+                onConfirm = {
+                    coordinator.controller.dialogState = null
                     requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
-                }
-                .show()
+                },
+            )
         }
     }
 
@@ -151,7 +102,6 @@ class MainActivity : AppCompatActivity() {
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode != 0) return
-        // do not ask again if user denied the request
         needNotifications = grantResults.getOrNull(0) == PackageManager.PERMISSION_GRANTED
     }
 
@@ -165,5 +115,4 @@ class MainActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_SETTINGS_ROUTE = "${BuildConfig.APPLICATION_ID}.EXTRA_SETTINGS_ROUTE"
     }
-
 }

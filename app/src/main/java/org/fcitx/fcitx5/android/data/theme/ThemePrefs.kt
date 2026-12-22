@@ -43,6 +43,22 @@ class ThemePrefs(sharedPreferences: SharedPreferences) :
 
     val keyRippleEffect = switch(R.string.key_ripple_effect, "key_ripple_effect", false)
 
+    val keyGlowEffect = switch(R.string.key_glow_effect, "key_glow_effect", false)
+
+    val keyGlowFollowTheme = switch(
+        R.string.key_glow_follow_theme,
+        "key_glow_follow_theme",
+        true,
+        enableUiOn = { keyGlowEffect.getValue() }
+    )
+
+    val keyGlowCustomColor = string(
+        R.string.key_glow_custom_color,
+        "key_glow_custom_color",
+        "#5CB5AB",
+        enableUiOn = { keyGlowEffect.getValue() && !keyGlowFollowTheme.getValue() }
+    )
+
     val keyHorizontalMargin: ManagedPreference.PInt
     val keyHorizontalMarginLandscape: ManagedPreference.PInt
 

@@ -15,10 +15,12 @@ android {
     defaultConfig {
         applicationId = "org.fcitx.fcitx5.android"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        buildConfigField("boolean", "ENABLE_SMART_LEARNING", "false")
 
         @Suppress("UnstableApiUsage")
         externalNativeBuild {
             cmake {
+                arguments("-DMIO_ENABLE_SMART_LEARNING=OFF")
                 targets(
                     "native-lib",
                     "copy-fcitx5-modules",
@@ -82,6 +84,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.okhttp)
     implementation(libs.androidx.activity)
+    implementation("org.fcitx.fcitx5.android:settings-ui")
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.autofill)
     implementation(libs.androidx.constraintlayout)

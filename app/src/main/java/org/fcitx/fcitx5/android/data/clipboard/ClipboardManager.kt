@@ -101,6 +101,13 @@ object ClipboardManager : ClipboardManager.OnPrimaryClipChangedListener,
         launch { updateItemCount() }
     }
 
+    fun checkpoint() {
+        if (!::clbDb.isInitialized) return
+        runCatching {
+            clbDb.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(TRUNCATE)").close()
+        }
+    }
+
     suspend fun get(id: Int) = clbDao.get(id)
 
     suspend fun latestEntry() = clbDao.latestEntry()

@@ -13,6 +13,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
+import org.fcitx.fcitx5.android.data.phrase.PhraseManager
 import org.fcitx.fcitx5.android.databinding.ActivityClipboardAddCategoryBinding
 import org.fcitx.fcitx5.android.utils.inputMethodManager
 import org.fcitx.fcitx5.android.utils.str
@@ -36,10 +37,21 @@ class ClipboardAddCategoryActivity : Activity() {
 
     private fun finishEditing() {
         val newCategory = editText.str.trim()
+        val isPhrase = intent.getBooleanExtra(IS_PHRASE, false)
         if (newCategory.isNotEmpty()) {
-            scope.launch { ClipboardManager.addCategory(newCategory) }
+            scope.launch {
+                if (isPhrase) {
+                    PhraseManager.addCategory(newCategory)
+                } else {
+                    ClipboardManager.addCategory(newCategory)
+                }
+            }
         }
         finish()
+    }
+
+    companion object {
+        const val IS_PHRASE = "is_phrase"
     }
 
     override fun onStop() {

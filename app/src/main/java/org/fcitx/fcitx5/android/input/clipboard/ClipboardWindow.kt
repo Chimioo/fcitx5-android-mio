@@ -76,9 +76,16 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
         )
     }
 
+    @Keep
+    private val clipboardSingleColumnListener = ManagedPreference.OnChangeListener<Boolean> { _, singleColumn ->
+        applyColumnLayout(singleColumn)
+    }
+
     private val prefs = AppPrefs.getInstance().clipboard
 
     private val clipboardEnabledPref = prefs.clipboardListening
+    private val clipboardSingleColumnPref = prefs.clipboardSingleColumn
+    private val clipboardEntityRecognitionPref = prefs.clipboardEntityRecognition
     private val clipboardReturnAfterPaste by prefs.clipboardReturnAfterPaste
     private val clipboardMaskSensitive by prefs.clipboardMaskSensitive
 
@@ -91,7 +98,8 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
         object : ClipboardAdapter(
             theme,
             context.dp(clipboardEntryRadius.toFloat()),
-            clipboardMaskSensitive
+            clipboardMaskSensitive,
+            clipboardEntityRecognitionPref.getValue()
         ) {
             override fun onPin(id: Int) {
                 service.lifecycleScope.launch { ClipboardManager.pin(id) }
@@ -131,13 +139,34 @@ class ClipboardWindow : InputWindow.ExtendedInputWindow<ClipboardWindow>() {
                 service.commitText(entry.text)
                 if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
             }
+
+            override fun onEntityClick(text: String) {
+                service.commitText(text)
+                if (clipboardReturnAfterPaste) windowManager.attachWindow(KeyboardWindow)
+            }
+        }
+    }
+
+    private val staggeredLayoutManager by lazy {
+        StaggeredGridLayoutManager(
+            if (clipboardSingleColumnPref.getValue()) 1 else 2,
+            StaggeredGridLayoutManager.VERTICAL
+        )
+    }
+
+    private fun applyColumnLayout(singleColumn: Boolean) {
+        val targetSpan = if (singleColumn) 1 else 2
+        if (staggeredLayoutManager.spanCount != targetSpan) {
+            staggeredLayoutManager.spanCount = targetSpan
+            ui.recyclerView.invalidateItemDecorations()
+            ui.recyclerView.requestLayout()
         }
     }
 
     private val ui by lazy {
         ClipboardUi(context, theme).apply {
             recyclerView.apply {
-                layoutManager = StaggeredGridLayoutManager(2, StaggeredGridLayoutManager.VERTICAL)
+                layoutManager = staggeredLayoutManager
                 adapter = this@ClipboardWindow.adapter
             }
             ItemTouchHelper(object : ItemTouchHelper.Callback() {
@@ -429,9 +458,16 @@ private var categoryDialog: AlertDialog? = null
             val empty = it.append.endOfPaginationReached && adapter.itemCount < 1
             stateMachine.push(ClipboardDbUpdated, ClipboardDbEmpty to empty)
         }
+        val entityEnabled = clipboardEntityRecognitionPref.getValue()
+        if (adapter.entityRecognitionEnabled != entityEnabled) {
+            adapter.entityRecognitionEnabled = entityEnabled
+            adapter.notifyDataSetChanged()
+        }
+        applyColumnLayout(clipboardSingleColumnPref.getValue())
         reloadEntries()
         refreshCategories()
         clipboardEnabledPref.registerOnChangeListener(clipboardEnabledListener)
+        clipboardSingleColumnPref.registerOnChangeListener(clipboardSingleColumnListener)
         val syncEnabled = isListening && prefs.syncClipboardEnabled.getValue()
         ui.syncButton.isVisible = syncEnabled
         if (syncEnabled) {
@@ -446,6 +482,7 @@ private var categoryDialog: AlertDialog? = null
 
     override fun onDetached() {
         clipboardEnabledPref.unregisterOnChangeListener(clipboardEnabledListener)
+        clipboardSingleColumnPref.unregisterOnChangeListener(clipboardSingleColumnListener)
         adapter.onDetached()
         adapterSubmitJob?.cancel()
         promptMenu?.dismiss()

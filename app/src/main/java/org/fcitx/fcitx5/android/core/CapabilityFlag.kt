@@ -91,7 +91,8 @@ value class CapabilityFlags constructor(val flags: ULong) {
         val DefaultFlags = CapabilityFlags(
             CapabilityFlag.Preedit,
             CapabilityFlag.ClientUnfocusCommit,
-            CapabilityFlag.CommitStringWithCursor
+            CapabilityFlag.CommitStringWithCursor,
+            CapabilityFlag.SurroundingText
         )
 
         fun fromEditorInfo(info: EditorInfo): CapabilityFlags {
@@ -108,6 +109,7 @@ value class CapabilityFlags constructor(val flags: ULong) {
                 when (it and InputType.TYPE_MASK_CLASS) {
                     InputType.TYPE_NULL -> {
                         flags -= CapabilityFlag.Preedit
+                        flags -= CapabilityFlag.SurroundingText
                         flags += CapabilityFlag.NoSpellCheck
                     }
                     InputType.TYPE_CLASS_TEXT -> {
@@ -145,9 +147,11 @@ value class CapabilityFlags constructor(val flags: ULong) {
                                 equals(InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
                             ) {
                                 flags += CapabilityFlag.Password
+                                flags -= CapabilityFlag.SurroundingText
                             }
                             if (equals(InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)) {
                                 flags += CapabilityFlag.Sensitive
+                                flags -= CapabilityFlag.SurroundingText
                                 flags += CapabilityFlag.NoSpellCheck
                             }
                             if (equals(InputType.TYPE_TEXT_VARIATION_URI)) {
@@ -158,6 +162,11 @@ value class CapabilityFlags constructor(val flags: ULong) {
                     InputType.TYPE_CLASS_NUMBER -> {
                         flags += CapabilityFlag.NoSpellCheck
                         flags += CapabilityFlag.Number
+                        if ((it and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
+                            flags += CapabilityFlag.Password
+                            flags += CapabilityFlag.Sensitive
+                            flags -= CapabilityFlag.SurroundingText
+                        }
                     }
                     InputType.TYPE_CLASS_PHONE -> {
                         flags += CapabilityFlag.NoSpellCheck

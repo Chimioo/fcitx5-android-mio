@@ -116,17 +116,23 @@ class TransitionEventBuilder<State : Any, B : EventStateMachine.BooleanStateKey>
             ): State {
                 if (raw != null)
                     return raw!!(initialState, currentState, useBoolean)
-                val filtered = builders.filter { it.source == currentState && it.pred(useBoolean) }
-                return when (filtered.size) {
-                    0 -> currentState
-                    1 -> filtered[0].target
-                    else -> {
-                        val first = filtered[0].target
-                        if (enableDebugLog)
-                            Timber.d("More than one target states at $currentState: ${filtered.joinToString()}. Take the first one: $first")
-                        first
+                var firstTarget: State? = null
+                var matchCount = 0
+                for (i in 0 until builders.size) {
+                    val b = builders[i]
+                    if (b.source == currentState && b.pred(useBoolean)) {
+                        if (firstTarget == null) {
+                            firstTarget = b.target
+                            if (!enableDebugLog) return firstTarget
+                        }
+                        matchCount++
                     }
                 }
+                if (firstTarget == null) return currentState
+                if (matchCount > 1 && enableDebugLog) {
+                    Timber.d("More than one target states at $currentState ($matchCount matches). Take the first one: $firstTarget")
+                }
+                return firstTarget
             }
         }
 }

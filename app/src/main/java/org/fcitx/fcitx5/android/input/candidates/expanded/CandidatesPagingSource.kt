@@ -10,10 +10,15 @@ import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import timber.log.Timber
 
-class CandidatesPagingSource(val fcitx: FcitxConnection, val total: Int, val offset: Int) :
-    PagingSource<Int, CandidateWord>() {
+data class IndexedCandidate(
+    val idx: Int,
+    val candidate: CandidateWord,
+)
 
-    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, CandidateWord> {
+class CandidatesPagingSource(val fcitx: FcitxConnection, val total: Int, val offset: Int) :
+    PagingSource<Int, IndexedCandidate>() {
+
+    override suspend fun load(params: LoadParams<Int>): LoadResult<Int, IndexedCandidate> {
         // use candidate index for key, null means load from beginning (with offset)
         val startIndex = params.key ?: offset
         val pageSize = params.loadSize
@@ -21,16 +26,17 @@ class CandidatesPagingSource(val fcitx: FcitxConnection, val total: Int, val off
         val candidates = fcitx.runOnReady {
             getCandidates(startIndex, pageSize)
         }
-        val prevKey = if (startIndex >= pageSize) startIndex - pageSize else null
+        val items = candidates.mapIndexed { i, word -> IndexedCandidate(startIndex + i, word) }
+        val prevKey = if (startIndex > offset) maxOf(offset, startIndex - pageSize) else null
         val nextKey = if (total > 0) {
-            if (startIndex + pageSize + 1 >= total) null else startIndex + pageSize
+            if (startIndex + pageSize >= total || candidates.size < pageSize) null else startIndex + pageSize
         } else {
             if (candidates.size < pageSize) null else startIndex + pageSize
         }
-        return LoadResult.Page(candidates.toList(), prevKey, nextKey)
+        return LoadResult.Page(items, prevKey, nextKey)
     }
 
     // always reload from beginning
-    override fun getRefreshKey(state: PagingState<Int, CandidateWord>) = null
+    override fun getRefreshKey(state: PagingState<Int, IndexedCandidate>) = null
 
 }

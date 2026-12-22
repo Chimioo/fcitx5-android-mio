@@ -120,6 +120,9 @@
     <string name="theme">主题</string>
     <string name="recenter_floating_keyboard">回到屏幕中心</string>
     <string name="key_ripple_effect">启用按键水波纹特效</string>
+    <string name="key_glow_effect">启用键底光圈扩散特效</string>
+    <string name="key_glow_follow_theme">光圈颜色跟随主题</string>
+    <string name="key_glow_custom_color">自定义光圈颜色（十六进制）</string>
     <string name="key_border">启用按键边框</string>
     <string name="brightness">亮度</string>
     <string name="key_radius">按键圆角半径</string>
@@ -412,4 +415,23 @@
     <string name="sync_clipboard_unsupported_type">暂不支持远端类型“%1$s”</string>
     <string name="sync_clipboard_not_configured">尚未配置 SyncClipboard 服务器地址</string>
     <string name="sync_clipboard_error">同步失败：%1$s</string>
+    <string name="clipboard_single_column">单排显示剪贴板</string>
+    <string name="clipboard_entity_recognition">识别剪贴板内容</string>
+    <string name="clipboard_entity_recognition_summary">自动识别连续数字、验证码、邮箱和网址</string>
+    <string name="clipboard_entity_code">验证码</string>
+    <string name="clipboard_entity_url">网址</string>
+    <string name="clipboard_entity_email">邮箱</string>
+    <string name="clipboard_entity_number">数字</string>
+    <string name="common_phrase">常用语</string>
+    <string name="add_common_phrase">添加常用语</string>
+    <string name="edit_common_phrase">编辑常用语</string>
+    <string name="common_phrase_text_hint">常用语内容</string>
+    <string name="common_phrase_empty">暂无常用语\n点击右上角 + 添加</string>
+    <string name="common_phrase_list">常用语列表</string>
+    <string name="phrase_return_after_insert">输入后返回键盘</string>
+    <string name="phrase_single_column">单排显示常用语</string>
+    <string name="phrase_copied">已复制到剪贴板</string>
+    <string name="phrase_entry_location">常用语入口位置</string>
+    <string name="phrase_entry_toolbar">工具栏</string>
+    <string name="phrase_entry_more_menu">更多菜单</string>
 </resources>

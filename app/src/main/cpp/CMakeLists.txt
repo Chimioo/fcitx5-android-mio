@@ -26,6 +26,8 @@ find_package(fcitx5-chinese-addons REQUIRED CONFIG)
 
 include("${FCITX_INSTALL_CMAKECONFIG_DIR}/Fcitx5Utils/Fcitx5CompilerSettings.cmake")
 
+option(MIO_ENABLE_SMART_LEARNING "Enable SmartQwerty and Smart Learning" OFF)
+
 add_subdirectory(po)
 add_subdirectory(androidfrontend)
 add_subdirectory(androidkeyboard)
@@ -44,7 +46,15 @@ add_library(pinyin-customphrase STATIC "${CHINESE_ADDONS_PINYIN_DIR}/customphras
 target_include_directories(pinyin-customphrase INTERFACE "${CHINESE_ADDONS_PINYIN_DIR}")
 target_link_libraries(pinyin-customphrase PRIVATE Fcitx5::Utils LibIME::Core)
 
-add_library(native-lib SHARED native-lib.cpp androidaddonloader/androidaddonloader.cpp)
+set(NATIVE_LIB_SRCS native-lib.cpp androidaddonloader/androidaddonloader.cpp)
+if(MIO_ENABLE_SMART_LEARNING)
+    list(APPEND NATIVE_LIB_SRCS learning_jni.cpp)
+endif()
+
+add_library(native-lib SHARED ${NATIVE_LIB_SRCS})
+if(MIO_ENABLE_SMART_LEARNING)
+    target_compile_definitions(native-lib PRIVATE MIO_ENABLE_SMART_LEARNING)
+endif()
 target_link_libraries(native-lib
         log
         libuv::uv_a

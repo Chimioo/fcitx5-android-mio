@@ -73,8 +73,13 @@ abstract class BaseInputView(
             }
         }
 
-    private fun triggerCandidateAction(idx: Int, actionIdx: Int) {
-        fcitx.runIfReady { triggerCandidateAction(idx, actionIdx) }
+    private fun triggerCandidateAction(idx: Int, expectedText: String, actionIdx: Int) {
+        service.postFcitxJob {
+            val current = getCandidates(idx, 1).firstOrNull()?.text
+            if (current != null && current == expectedText) {
+                triggerCandidateAction(idx, actionIdx)
+            }
+        }
     }
 
     private var candidateActionMenu: PopupMenu? = null
@@ -105,7 +110,7 @@ abstract class BaseInputView(
                 }
                 actions.forEach { action ->
                     menu.item(action.text) {
-                        triggerCandidateAction(idx, action.id)
+                        triggerCandidateAction(idx, text, action.id)
                     }
                 }
                 setOnDismissListener {

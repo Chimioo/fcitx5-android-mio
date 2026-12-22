@@ -48,11 +48,12 @@ class IdleUi(
     override val ctx: Context,
     private val theme: Theme,
     private val popup: PopupComponent,
-    private val commonKeyActionListener: CommonKeyActionListener
+    private val commonKeyActionListener: CommonKeyActionListener,
+    private val learningOverlayView: View? = null,
 ) : Ui {
 
     enum class State {
-        Empty, Toolbar, Clipboard, NumberRow, InlineSuggestion, VoiceInput
+        Empty, Toolbar, Clipboard, NumberRow, InlineSuggestion, VoiceInput, LearningOverlay
     }
 
     var currentState = State.Empty
@@ -99,6 +100,9 @@ class IdleUi(
         add(clipboardUi.root, lParams(matchParent, matchParent))
         add(inlineSuggestionsBar.root, lParams(matchParent, matchParent))
         add(voiceInputStatusUi.root, lParams(matchParent, matchParent))
+        if (learningOverlayView != null) {
+            add(learningOverlayView, lParams(matchParent, matchParent))
+        }
     }
 
     private val inAnimation by lazy {
@@ -236,6 +240,7 @@ class IdleUi(
             State.NumberRow -> {}
             State.InlineSuggestion -> animator.displayedChild = 3
             State.VoiceInput -> animator.displayedChild = 4
+            State.LearningOverlay -> animator.displayedChild = if (learningOverlayView != null) 5 else 0
         }
         if (state == State.NumberRow) {
             menuButton.visibility = View.GONE

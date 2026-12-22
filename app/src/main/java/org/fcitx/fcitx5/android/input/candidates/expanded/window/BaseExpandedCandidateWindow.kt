@@ -131,11 +131,13 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     }
 
     private var offsetJob: Job? = null
+    private var tabsJob: Job? = null
 
     private val candidatesPager by lazy {
         Pager(
             config = PagingConfig(
                 pageSize = 48,
+                initialLoadSize = 48,
                 enablePlaceholders = false
             ),
             pagingSourceFactory = {
@@ -159,7 +161,10 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
             it.onReturnDrawableUpdate(returnKeyDrawable.resourceId)
             it.keyActionListener = keyActionListener
         }
-        updateTabs(fcitx.runImmediately { inputPanelCached.tabs })
+        tabsJob = service.lifecycleScope.launch {
+            val tabs = fcitx.runOnReady { setCandidateTabsEnabled(true) }
+            updateTabs(tabs)
+        }
         offsetJob = service.lifecycleScope.launch {
             horizontalCandidate.expandedCandidateOffset.collect {
                 if (it <= 0) {
@@ -186,7 +191,7 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
             // candidate than the one tapped. holder.idx always matches what's displayed.
             val idx = holder.idx
             if (idx >= 0) {
-                fcitx.launchOnReady { it.select(idx) }
+                service.postFcitxJob { select(idx) }
             }
         }
         holder.itemView.setOnLongClickListener {
@@ -206,10 +211,12 @@ abstract class BaseExpandedCandidateWindow<T : BaseExpandedCandidateWindow<T>> :
     override fun onDetached() {
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesDetached,
-            ExpandedCandidatesEmpty to (horizontalCandidate.adapter.total == adapter.offset)
+            ExpandedCandidatesEmpty to (adapter.offset >= horizontalCandidate.adapter.total)
         )
         candidatesSubmitJob?.cancel()
         offsetJob?.cancel()
+        tabsJob?.cancel()
+        fcitx.launchOnReady { it.setCandidateTabsEnabled(false) }
         candidateLayout.embeddedKeyboard.keyActionListener = null
     }
 

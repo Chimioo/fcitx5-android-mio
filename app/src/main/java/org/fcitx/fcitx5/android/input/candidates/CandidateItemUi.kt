@@ -6,6 +6,9 @@
 package org.fcitx.fcitx5.android.input.candidates
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
+import android.view.Gravity
+import android.view.View
 import androidx.core.text.buildSpannedString
 import androidx.core.text.color
 import org.fcitx.fcitx5.android.core.CandidateWord
@@ -13,6 +16,7 @@ import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.AutoScaleTextView
 import org.fcitx.fcitx5.android.input.keyboard.CustomGestureView
 import org.fcitx.fcitx5.android.utils.pressHighlightDrawable
+import splitties.dimensions.dp
 import splitties.views.dsl.core.Ui
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.lParams
@@ -31,6 +35,14 @@ class CandidateItemUi(override val ctx: Context, val theme: Theme) : Ui {
         setTextColor(theme.candidateTextColor)
     }
 
+    private val rerankDot = View(ctx).apply {
+        background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(theme.accentKeyBackgroundColor)
+        }
+        visibility = View.GONE
+    }
+
     override val root = view(::CustomGestureView) {
         background = pressHighlightDrawable(theme.keyPressHighlightColor)
 
@@ -42,22 +54,30 @@ class CandidateItemUi(override val ctx: Context, val theme: Theme) : Ui {
         add(text, lParams(wrapContent, matchParent) {
             gravity = gravityCenter
         })
+        add(rerankDot, lParams(dp(5), dp(5)) {
+            gravity = Gravity.BOTTOM or Gravity.END
+            marginEnd = dp(4)
+            bottomMargin = dp(4)
+        })
     }
 
-    fun updateCandidate(candidate: CandidateWord) {
+    fun updateCandidate(candidate: CandidateWord, showRerankDot: Boolean = false) {
+        rerankDot.visibility = if (showRerankDot) View.VISIBLE else View.GONE
+        if (candidate.comment.isBlank()) {
+            text.text = candidate.text
+            return
+        }
         val fg = theme.candidateTextColor
         val altFg = theme.candidateCommentColor
         text.text = buildSpannedString {
             color(fg) {
                 append(candidate.text)
             }
-            if (candidate.comment.isNotBlank()) {
-                if (candidate.spaceBetweenComment) {
-                    append(" ")
-                }
-                color(altFg) {
-                    append(candidate.comment)
-                }
+            if (candidate.spaceBetweenComment) {
+                append(" ")
+            }
+            color(altFg) {
+                append(candidate.comment)
             }
         }
     }

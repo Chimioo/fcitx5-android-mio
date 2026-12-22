@@ -16,14 +16,18 @@ import kotlinx.coroutines.withContext
 import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.data.DataManager
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.data.clipboard.ClipboardManager
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.learning.LearningFeature
+import org.fcitx.fcitx5.android.learning.LearningFcitxHost
 import org.fcitx.fcitx5.android.utils.ImmutableGraph
 import org.fcitx.fcitx5.android.utils.Locales
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.toast
 import timber.log.Timber
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Do not use this class directly, accessing fcitx via daemon instead
@@ -76,7 +80,10 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override fun translate(str: String, domain: String) = getFcitxTranslation(domain, str)
 
     override suspend fun save() = withFcitxContext { saveFcitxState() }
-    override suspend fun reloadConfig() = withFcitxContext { reloadFcitxConfig() }
+    override suspend fun reloadConfig() = withFcitxContext {
+        reloadFcitxConfig()
+        LearningFeature.onReloadConfig()
+    }
 
     override suspend fun sendKey(
         key: String,
@@ -84,14 +91,17 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         code: Int,
         up: Boolean,
         timestamp: Int
-    ) =
+    ) {
         withFcitxContext { sendKeyToFcitxString(key, states.toInt(), code, up, timestamp) }
+    }
 
-    override suspend fun sendKey(c: Char, states: UInt, code: Int, up: Boolean, timestamp: Int) =
+    override suspend fun sendKey(c: Char, states: UInt, code: Int, up: Boolean, timestamp: Int) {
         withFcitxContext { sendKeyToFcitxChar(c, states.toInt(), code, up, timestamp) }
+    }
 
-    override suspend fun sendKey(sym: Int, states: UInt, code: Int, up: Boolean, timestamp: Int) =
+    override suspend fun sendKey(sym: Int, states: UInt, code: Int, up: Boolean, timestamp: Int) {
         withFcitxContext { sendKeySymToFcitx(sym, states.toInt(), code, up, timestamp) }
+    }
 
     override suspend fun sendKey(
         sym: KeySym,
@@ -99,8 +109,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         code: Int,
         up: Boolean,
         timestamp: Int
-    ) =
+    ) {
         withFcitxContext { sendKeySymToFcitx(sym.sym, states.toInt(), code, up, timestamp) }
+    }
 
     override suspend fun select(idx: Int): Boolean = withFcitxContext { selectCandidate(idx) }
     override suspend fun isEmpty(): Boolean = withFcitxContext { isInputPanelEmpty() }
@@ -137,6 +148,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     override suspend fun setAddonConfig(addon: String, config: RawConfig) = withFcitxContext {
         setFcitxAddonConfig(addon, config)
+        LearningFeature.onAddonConfigChanged(addon, config)
     }
 
     override suspend fun getAddonSubConfig(addon: String, path: String) = withFcitxContext {
@@ -152,6 +164,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
     override suspend fun setImConfig(key: String, config: RawConfig) = withFcitxContext {
         setFcitxInputMethodConfig(key, config)
+        LearningFeature.onImConfigChanged(key, config)
     }
 
     override suspend fun addons() = withFcitxContext { getFcitxAddons() ?: emptyArray() }
@@ -163,14 +176,23 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     private suspend fun setClipboard(string: String, password: Boolean = false) =
         withFcitxContext { setFcitxClipboard(string, password) }
 
-    override suspend fun focus(focus: Boolean) = withFcitxContext { focusInputContext(focus) }
+    override suspend fun focus(focus: Boolean) = withFcitxContext {
+        focusInputContext(focus)
+        LearningFeature.onFocusChanged(focus)
+    }
     override suspend fun focusOutIn() = withFcitxContext { focusInputContextOutIn() }
     override suspend fun activate(uid: Int, pkgName: String) =
-        withFcitxContext { activateInputContext(uid, pkgName) }
+        withFcitxContext {
+            LearningFeature.onActivateInputContext(pkgName)
+            activateInputContext(uid, pkgName)
+        }
 
     override suspend fun deactivate(uid: Int) = withFcitxContext { deactivateInputContext(uid) }
     override suspend fun setCapFlags(flags: CapabilityFlags) =
-        withFcitxContext { setCapabilityFlags(flags.toLong()) }
+        withFcitxContext {
+            LearningFeature.onCapabilityFlagsChanged(flags)
+            setCapabilityFlags(flags.toLong())
+        }
 
     override suspend fun statusArea(): Array<Action> =
         withFcitxContext { getFcitxStatusAreaActions() ?: emptyArray() }
@@ -196,6 +218,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     override suspend fun triggerCandidateListTabAction(id: Int) =
         withFcitxContext { triggerFcitxCandidateListTabAction(id) }
 
+    override suspend fun setCandidateTabsEnabled(enabled: Boolean): Array<CandidateAction> =
+        withFcitxContext { setFcitxCandidateTabsEnabled(enabled) ?: emptyArray() }
+
     init {
         if (lifecycle.currentState != FcitxLifecycle.State.STOPPED)
             throw IllegalAccessException("Fcitx5 has already been created!")
@@ -220,7 +245,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
 
         private val eventFlow_ =
             MutableSharedFlow<FcitxEvent<*>>(
-                extraBufferCapacity = 15,
+                extraBufferCapacity = 256,
                 onBufferOverflow = BufferOverflow.DROP_OLDEST
             )
 
@@ -384,6 +409,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         external fun triggerFcitxCandidateListTabAction(id: Int)
 
         @JvmStatic
+        external fun setFcitxCandidateTabsEnabled(enabled: Boolean): Array<CandidateAction>?
+
+        @JvmStatic
         external fun loopOnce()
 
         @JvmStatic
@@ -396,7 +424,9 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         @JvmStatic
         fun handleFcitxEvent(type: Int, params: Array<Any>) {
             val event = FcitxEvent.create(type, params)
-            Timber.d("Handling $event")
+            if (BuildConfig.DEBUG) {
+                Timber.d("Handling $event")
+            }
             fcitxEventHandlers.forEach { it.invoke(event) }
             eventFlow_.tryEmit(event)
         }
@@ -461,6 +491,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
                     SubtypeManager.syncWith(enabledIme())
                 }
             }
+            LearningFeature.onFcitxReady()
         }
 
         override fun nativeLoopOnce() {
@@ -485,6 +516,16 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
     @Keep
     private val onClipboardUpdate = ClipboardManager.OnClipboardUpdateListener {
         lifecycle.launchWhenReady { setClipboard(it.text, it.sensitive) }
+    }
+
+    private val learningHost = object : LearningFcitxHost {
+        override val isReady: Boolean get() = this@Fcitx.isReady
+        override val activeImUniqueName: String get() = inputMethodEntryCached.uniqueName
+        override fun launchWhenReady(block: suspend () -> Unit) {
+            lifecycle.launchWhenReady { block() }
+        }
+        override suspend fun <T> withFcitxContext(block: () -> T): T =
+            this@Fcitx.withFcitxContext { block() }
     }
 
     private fun computeAddonGraph() = runBlocking {
@@ -527,6 +568,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
             is FcitxEvent.InputPanelEvent -> inputPanelCached = event.data
             else -> {}
         }
+        LearningFeature.onFcitxEvent(event)
     }
 
     fun start() {
@@ -540,6 +582,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         registerFcitxEventHandler(::handleFcitxEvent)
         lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_START)
         ClipboardManager.addOnUpdateListener(onClipboardUpdate)
+        LearningFeature.onFcitxStarted(learningHost)
         DataManager.addOnNextSyncedCallback {
             FcitxPluginServices.connectAll()
         }
@@ -555,6 +598,7 @@ class Fcitx(private val context: Context) : FcitxAPI, FcitxLifecycleOwner {
         lifecycleRegistry.postEvent(FcitxLifecycle.Event.ON_STOP)
         Timber.i("Fcitx stop()")
         ClipboardManager.removeOnUpdateListener(onClipboardUpdate)
+        LearningFeature.onFcitxStopped()
         FcitxPluginServices.disconnectAll()
         dispatcher.stop().let {
             if (it.isNotEmpty())

@@ -47,10 +47,12 @@ object FcitxDaemon {
 
     private fun mkConnection(name: String) = object : FcitxConnection {
 
-        private inline fun <T> ensureConnected(block: () -> T) =
-            if (name in clients)
+        private inline fun <T> ensureConnected(block: () -> T): T {
+            val connected = lock.withLock { name in clients }
+            return if (connected)
                 block()
             else throw IllegalStateException("$name is disconnected")
+        }
 
         override fun <T> runImmediately(block: suspend FcitxAPI.() -> T): T = ensureConnected {
             runBlocking(realFcitx.lifeCycleScope.coroutineContext) {
@@ -79,13 +81,14 @@ object FcitxDaemon {
     private val lock = ReentrantLock()
 
     private val clients = mutableMapOf<String, FcitxConnection>()
+    private val clientRefCounts = mutableMapOf<String, Int>()
 
     /**
      * Create a connection
      */
     fun connect(name: String): FcitxConnection = lock.withLock {
-        if (name in clients)
-            return@withLock clients.getValue(name)
+        clientRefCounts[name] = (clientRefCounts[name] ?: 0) + 1
+        clients[name]?.let { return@withLock it }
         if (realFcitx.lifecycle.currentState == FcitxLifecycle.State.STOPPED) {
             Timber.d("FcitxDaemon start fcitx")
             realFcitx.start()
@@ -99,8 +102,12 @@ object FcitxDaemon {
      * Dispose the connection
      */
     fun disconnect(name: String): Unit = lock.withLock {
-        if (name !in clients)
+        val currentCount = clientRefCounts[name] ?: return
+        if (currentCount > 1) {
+            clientRefCounts[name] = currentCount - 1
             return
+        }
+        clientRefCounts.remove(name)
         clients -= name
         if (clients.isEmpty()) {
             Timber.d("FcitxDaemon stop fcitx")
@@ -168,7 +175,9 @@ object FcitxDaemon {
     /**
      * Reuse a connection for remote service
      */
-    fun getFirstConnectionOrNull() = clients.firstNotNullOfOrNull { it.value }
+    fun getFirstConnectionOrNull() = lock.withLock {
+        clients.firstNotNullOfOrNull { it.value }
+    }
 
 
     private const val CHANNEL_ID = "fcitx-daemon"

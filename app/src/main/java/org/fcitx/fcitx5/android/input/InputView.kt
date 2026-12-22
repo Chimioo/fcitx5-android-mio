@@ -31,6 +31,7 @@ import android.widget.ImageView
 import android.widget.TextView
 import androidx.annotation.Keep
 import androidx.annotation.RequiresApi
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.updateLayoutParams
 import org.fcitx.fcitx5.android.core.CapabilityFlags
@@ -38,6 +39,7 @@ import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
@@ -51,6 +53,7 @@ import org.fcitx.fcitx5.android.input.candidates.horizontal.HorizontalCandidateC
 import org.fcitx.fcitx5.android.input.editing.TextEditingButton
 import org.fcitx.fcitx5.android.input.keyboard.CommonKeyActionListener
 import org.fcitx.fcitx5.android.input.keyboard.FloatingKeyboardShowMode
+import org.fcitx.fcitx5.android.input.keyboard.KeyGlowView
 import org.fcitx.fcitx5.android.input.keyboard.KeyView
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.DisplayMetrics
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase.RealSize
@@ -61,6 +64,7 @@ import org.fcitx.fcitx5.android.input.picker.symbolPicker
 import org.fcitx.fcitx5.android.input.popup.PopupComponent
 import org.fcitx.fcitx5.android.input.preedit.PreeditComponent
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
+import org.fcitx.fcitx5.android.utils.alphaPercent
 import org.fcitx.fcitx5.android.utils.unset
 import org.fcitx.fcitx5.android.utils.windowManager
 import org.lsposed.hiddenapibypass.HiddenApiBypass
@@ -71,16 +75,20 @@ import splitties.dimensions.dp
 import splitties.views.dsl.constraintlayout.above
 import splitties.views.dsl.constraintlayout.below
 import splitties.views.dsl.constraintlayout.bottomOfParent
+import splitties.views.dsl.constraintlayout.bottomToBottomOf
 import splitties.views.dsl.constraintlayout.centerHorizontally
 import splitties.views.dsl.constraintlayout.centerVertically
 import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.endOfParent
+import splitties.views.dsl.constraintlayout.endToEndOf
 import splitties.views.dsl.constraintlayout.endToStartOf
 import splitties.views.dsl.constraintlayout.lParams
 import splitties.views.dsl.constraintlayout.matchConstraints
 import splitties.views.dsl.constraintlayout.startOfParent
 import splitties.views.dsl.constraintlayout.startToEndOf
+import splitties.views.dsl.constraintlayout.startToStartOf
 import splitties.views.dsl.constraintlayout.topOfParent
+import splitties.views.dsl.constraintlayout.topToTopOf
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.frameLayout
 import splitties.views.dsl.core.imageView
@@ -205,7 +213,7 @@ class InputView(
 
         customBackground.scaleType = ImageView.ScaleType.FIT_XY
         customBackground.imageAlpha = 255
-        customBackground.setImageBitmap(null)
+        customBackground.imageDrawable = createFrostedTintDrawable(blurRadius)
 
         fun applyFrostedLayer() {
             val width = customBackground.width.takeIf { it > 0 } ?: keyboardView.width
@@ -213,7 +221,6 @@ class InputView(
             if (width <= 0 || height <= 0) return
 
             customBackground.background = createBackgroundBlurDrawable(this, blurRadius)
-            customBackground.setImageBitmap(createFrostedTintBitmap(width, height, blurRadius))
             updateKeyboardBackgroundClip()
         }
 
@@ -239,23 +246,17 @@ class InputView(
         }
     }
 
-    private fun createFrostedTintBitmap(width: Int, height: Int, blurRadius: Int): Bitmap {
+    private fun createFrostedTintDrawable(blurRadius: Int): GradientDrawable {
         val alpha = keyboardTintAlpha(blurRadius)
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(bitmap)
         val (topColor, bottomColor) = if (theme.isDark) {
             Color.argb(alpha, 30, 35, 50) to Color.argb(alpha, 20, 25, 40)
         } else {
             Color.argb(alpha, 245, 248, 255) to Color.argb(alpha, 225, 230, 245)
         }
-        GradientDrawable(
+        return GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(topColor, bottomColor)
-        ).apply {
-            setBounds(0, 0, width, height)
-            draw(canvas)
-        }
-        return bitmap
+        )
     }
 
     private fun keyboardTintAlpha(blurRadius: Int): Int {
@@ -298,7 +299,7 @@ class InputView(
     private fun applyFloatingContentScale() {
         if (!floatingKeyboardLayoutApplied) return
         ensureFloatingContentRegistered()
-        val factor = min(floatingKeyboardScaleX, floatingKeyboardScaleY).coerceIn(0.6f, 1.3f)
+        val factor = min(liveFloatingScaleX, liveFloatingScaleY).coerceIn(0.6f, 1.3f)
         if (!lastAppliedFloatingContentScale.isNaN() && kotlin.math.abs(factor - lastAppliedFloatingContentScale) < 0.005f) {
             return
         }
@@ -355,7 +356,7 @@ class InputView(
     private fun updateFloatingPreeditPosition() {
         if (!floatingKeyboardLayoutApplied) return
         val w = keyboardView.width
-        if (w > 0) {
+        if (w > 0 && preedit.ui.root.layoutParams?.width != w) {
             preedit.ui.root.updateLayoutParams<LayoutParams> {
                 width = w
             }
@@ -365,7 +366,6 @@ class InputView(
         val preeditH = preedit.ui.root.height
         val desiredY = if (preeditH > 0) keyboardView.y - preeditH else keyboardView.y
         preedit.ui.root.translationY = desiredY
-        preedit.ui.root.bringToFront()
     }
 
     private val preeditLayoutChangeListener = OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
@@ -564,6 +564,8 @@ class InputView(
         }
 
     private var floatingResizeMode = false
+    private var liveFloatingScaleX = 1.0f
+    private var liveFloatingScaleY = 1.0f
 
     private val floatingBaseTextSizePx = WeakHashMap<TextView, Float>()
     private val floatingBaseImageScale = WeakHashMap<ImageView, Pair<Float, Float>>()
@@ -683,6 +685,39 @@ class InputView(
 
     val keyboardView: View
 
+    private val keyGlowEffectPref = ThemeManager.prefs.keyGlowEffect
+    private val keyGlowFollowThemePref = ThemeManager.prefs.keyGlowFollowTheme
+    private val keyGlowCustomColorPref = ThemeManager.prefs.keyGlowCustomColor
+    private var keyGlowEnabled = keyGlowEffectPref.getValue()
+    private val keyGlowView = KeyGlowView(context, theme)
+    private val kawaiiBarBackgroundView = view(::View)
+
+    private val keyGlowBoolListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        syncKeyGlowState()
+    }
+    private val keyGlowColorListener = ManagedPreference.OnChangeListener<String> { _, _ ->
+        syncKeyGlowState()
+    }
+
+    private fun syncKeyGlowState() {
+        keyGlowEnabled = keyGlowEffectPref.getValue()
+        keyGlowView.updateColor(
+            keyGlowFollowThemePref.getValue(),
+            keyGlowCustomColorPref.getValue()
+        )
+        if (!keyGlowEnabled) {
+            keyGlowView.clear()
+        }
+        val showBarBgUnderGlow = keyGlowEnabled && !keyBorder
+        kawaiiBarBackgroundView.setBackgroundColor(
+            if (showBarBgUnderGlow) {
+                theme.barColor.alphaPercent(100 - keyboardOpacity.coerceIn(0, 100))
+            } else {
+                Color.TRANSPARENT
+            }
+        )
+    }
+
     private val floatingCornerTL = view(::View) { background = cornerArcDrawable(180f) }
     private val floatingCornerTR = view(::View) { background = cornerArcDrawable(270f) }
     private val floatingCornerBL = view(::View) { background = cornerArcDrawable(90f) }
@@ -714,13 +749,42 @@ class InputView(
         broadcaster.onImeUpdate(fcitx.runImmediately { inputMethodEntryCached })
 
         applyKeyboardBackground()
+        syncKeyGlowState()
+        keyGlowEffectPref.registerOnChangeListener(keyGlowBoolListener)
+        keyGlowFollowThemePref.registerOnChangeListener(keyGlowBoolListener)
+        keyGlowCustomColorPref.registerOnChangeListener(keyGlowColorListener)
 
-        keyboardView = constraintLayout {
+        keyboardView = object : ConstraintLayout(this@InputView.context) {
+            override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+                if (keyGlowEnabled) {
+                    when (ev.actionMasked) {
+                        MotionEvent.ACTION_DOWN -> keyGlowView.spawn(ev.x, ev.y)
+                        MotionEvent.ACTION_POINTER_DOWN -> {
+                            val idx = ev.actionIndex
+                            keyGlowView.spawn(ev.getX(idx), ev.getY(idx))
+                        }
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             // allow MotionEvent to be delivered to keyboard while pressing on padding views.
             // although it should be default for apps targeting Honeycomb (3.0, API 11) and higher,
             // but it's not the case on some devices ... just set it here
             isMotionEventSplittingEnabled = true
             add(customBackground, lParams(matchConstraints, matchConstraints) {
+                topOfParent()
+                bottomOfParent()
+                startOfParent()
+                endOfParent()
+            })
+            add(kawaiiBarBackgroundView, lParams(matchConstraints, matchConstraints) {
+                topToTopOf(kawaiiBar.view)
+                bottomToBottomOf(kawaiiBar.view)
+                startToStartOf(kawaiiBar.view)
+                endToEndOf(kawaiiBar.view)
+            })
+            add(keyGlowView, lParams(matchConstraints, matchConstraints) {
                 topOfParent()
                 bottomOfParent()
                 startOfParent()
@@ -865,6 +929,8 @@ class InputView(
         floatingKeyboardLayoutApplied = true
         migrateFloatingScaleIfNeeded()
         applyDefaultFloatingPositionIfNeeded()
+        liveFloatingScaleX = floatingKeyboardScaleX
+        liveFloatingScaleY = floatingKeyboardScaleY
         configureKeyboardViewForFloating()
         configurePreeditViewForFloating()
         setupFloatingPadding()
@@ -1008,13 +1074,15 @@ class InputView(
                     }
                     keyboardView.x = startViewX + dx
                     keyboardView.y = startViewY + dy
-                    clampFloatingPosition()
-                    updateFloatingPreeditPosition()
+                    clampFloatingPosition(persist = false, updateKeyBounds = false)
                     true
                 }
                 android.view.MotionEvent.ACTION_UP,
                 android.view.MotionEvent.ACTION_CANCEL -> {
                     tracking = false
+                    if (moved) {
+                        clampFloatingPosition(persist = true, updateKeyBounds = true)
+                    }
                     if (!moved && e.actionMasked == android.view.MotionEvent.ACTION_UP) {
                         v.performClick()
                         setFloatingResizeMode(!floatingResizeMode)
@@ -1042,8 +1110,8 @@ class InputView(
             if (e.pointerCount != 1) return@setOnTouchListener false
             when (e.actionMasked) {
                 android.view.MotionEvent.ACTION_DOWN -> {
-                    val startFactorX = floatingKeyboardScaleX
-                    val startFactorY = floatingKeyboardScaleY
+                    val startFactorX = liveFloatingScaleX
+                    val startFactorY = liveFloatingScaleY
                     val baseW = floatingBaseWidthPx().toFloat().coerceAtLeast(1f)
                     val baseAreaH = floatingBaseKeyboardAreaHeightPx().toFloat().coerceAtLeast(1f)
                     val basePadH = keyboardBottomPaddingPx.toFloat().coerceAtLeast(0f)
@@ -1084,9 +1152,8 @@ class InputView(
                         (state.startFactorX * (1f + (dx / state.baseW))).coerceIn(0.6f, 1.3f)
                     val newFactorY =
                         (state.startFactorY * (1f + (dy / state.baseAreaH))).coerceIn(0.6f, 1.3f)
-                    floatingKeyboardScaleX = newFactorX
-                    floatingKeyboardScaleY = newFactorY
-                    floatingKeyboardScale = (newFactorX + newFactorY) / 2f
+                    liveFloatingScaleX = newFactorX
+                    liveFloatingScaleY = newFactorY
 
                     postApplyFloatingUpdates()
 
@@ -1101,12 +1168,17 @@ class InputView(
                     keyboardView.x = desiredX
                     keyboardView.y = desiredY
 
-                    clampFloatingPosition()
-                    updateFloatingCornerHandlesPosition()
+                    clampFloatingPosition(persist = false, updateKeyBounds = false)
                     true
                 }
                 android.view.MotionEvent.ACTION_UP,
-                android.view.MotionEvent.ACTION_CANCEL -> true
+                android.view.MotionEvent.ACTION_CANCEL -> {
+                    floatingKeyboardScaleX = liveFloatingScaleX
+                    floatingKeyboardScaleY = liveFloatingScaleY
+                    floatingKeyboardScale = (liveFloatingScaleX + liveFloatingScaleY) / 2f
+                    clampFloatingPosition(persist = true, updateKeyBounds = true)
+                    true
+                }
                 else -> false
             }
         }
@@ -1185,21 +1257,29 @@ class InputView(
 
     private fun applyFloatingResize() {
         if (!floatingKeyboardLayoutApplied) return
-        val width = (floatingBaseWidthPx() * floatingKeyboardScaleX)
+        val width = (floatingBaseWidthPx() * liveFloatingScaleX)
             .toInt()
             .coerceAtLeast(dp(240))
-        keyboardView.updateLayoutParams<LayoutParams> {
-            this.width = width
+        if (keyboardView.layoutParams?.width != width) {
+            keyboardView.updateLayoutParams<LayoutParams> {
+                this.width = width
+            }
         }
-        windowManager.view.updateLayoutParams {
-            height = (floatingBaseKeyboardAreaHeightPx() * floatingKeyboardScaleY)
-                .toInt()
-                .coerceAtLeast(dp(160))
+        val areaH = (floatingBaseKeyboardAreaHeightPx() * liveFloatingScaleY)
+            .toInt()
+            .coerceAtLeast(dp(160))
+        if (windowManager.view.layoutParams?.height != areaH) {
+            windowManager.view.updateLayoutParams {
+                height = areaH
+            }
         }
-        bottomPaddingSpace.updateLayoutParams {
-            height = (keyboardBottomPaddingPx * floatingKeyboardScaleY)
-                .toInt()
-                .coerceAtLeast(0)
+        val padH = (keyboardBottomPaddingPx * liveFloatingScaleY)
+            .toInt()
+            .coerceAtLeast(0)
+        if (bottomPaddingSpace.layoutParams?.height != padH) {
+            bottomPaddingSpace.updateLayoutParams {
+                height = padH
+            }
         }
 
         updateFloatingPreeditPosition()
@@ -1290,7 +1370,7 @@ class InputView(
         return false
     }
 
-    private fun clampFloatingPosition() {
+    private fun clampFloatingPosition(persist: Boolean = true, updateKeyBounds: Boolean = true) {
         if (!floatingKeyboardLayoutApplied) return
         val parent = keyboardView.parent as? View ?: return
         val w = keyboardView.width.toFloat()
@@ -1300,13 +1380,17 @@ class InputView(
         val maxY = (parent.height - h).coerceAtLeast(0f)
         keyboardView.x = keyboardView.x.coerceIn(0f, maxX)
         keyboardView.y = keyboardView.y.coerceIn(0f, maxY)
-        floatingKeyboardX = keyboardView.x.toInt()
-        floatingKeyboardY = keyboardView.y.toInt()
+        if (persist) {
+            floatingKeyboardX = keyboardView.x.toInt()
+            floatingKeyboardY = keyboardView.y.toInt()
+        }
         updateFloatingCornerHandlesPosition()
         updateFloatingPreeditPosition()
-        ensureFloatingContentRegistered()
-        floatingKeyViews.keys.forEach { kv ->
-            kv.updateBounds()
+        if (updateKeyBounds) {
+            ensureFloatingContentRegistered()
+            floatingKeyViews.keys.forEach { kv ->
+                kv.updateBounds()
+            }
         }
     }
 
@@ -1407,12 +1491,23 @@ class InputView(
         broadcaster.onSelectionUpdate(start, end)
     }
 
+    fun refreshLearningOverlay() {
+        kawaiiBar.refreshLearningOverlay()
+    }
+
     @RequiresApi(Build.VERSION_CODES.R)
     fun handleInlineSuggestions(response: InlineSuggestionsResponse): Boolean {
         return kawaiiBar.handleInlineSuggestions(response)
     }
 
     override fun onDetachedFromWindow() {
+        preedit.ui.root.removeOnLayoutChangeListener(preeditLayoutChangeListener)
+        keyGlowView.clear()
+        keyGlowEffectPref.unregisterOnChangeListener(keyGlowBoolListener)
+        keyGlowFollowThemePref.unregisterOnChangeListener(keyGlowBoolListener)
+        keyGlowCustomColorPref.unregisterOnChangeListener(keyGlowColorListener)
+        kawaiiBar.onDetached()
+        popup.dismissAll()
         advancedPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         keyboardPrefs.unregisterOnChangeListener(onKeyboardSizeChangeListener)
         // clear DynamicScope, implies that InputView should not be attached again after detached.

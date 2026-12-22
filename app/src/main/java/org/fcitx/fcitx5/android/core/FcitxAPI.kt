@@ -110,4 +110,6 @@ interface FcitxAPI {
 
     suspend fun triggerCandidateListTabAction(id: Int)
 
+    suspend fun setCandidateTabsEnabled(enabled: Boolean): Array<CandidateAction>
+
 }

@@ -13,9 +13,11 @@ import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.FcitxEvent
@@ -26,9 +28,11 @@ import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.BooleanKey.Ex
 import org.fcitx.fcitx5.android.input.bar.ExpandButtonStateMachine.TransitionEvent.ExpandedCandidatesUpdated
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.input.dependency.UniqueViewComponent
 import org.fcitx.fcitx5.android.input.dependency.context
 import org.fcitx.fcitx5.android.input.dependency.fcitx
+import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.inputView
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.mechdancer.dependency.manager.must
@@ -44,6 +48,7 @@ class HorizontalCandidateComponent :
     }
 
     private val context by manager.context()
+    private val service by manager.inputMethodService()
     private val fcitx by manager.fcitx()
     private val theme by manager.theme()
     private val inputView by manager.inputView()
@@ -67,8 +72,11 @@ class HorizontalCandidateComponent :
     private var currentPage = 0
     private var updateGeneration = 0L
     private var fetchingMore = false
+    private var prefetchJob: Job? = null
+    private var exhausted = false
     private var pendingRebuildOnMeasure = false
     private var lastMeasuredWidth = 0
+    private var rerankedMovedIndices: Set<Int> = emptySet()
 
     // Since expanded candidate window is created once the expand button was clicked,
     // we need to replay the last offset
@@ -79,11 +87,21 @@ class HorizontalCandidateComponent :
 
     val expandedCandidateOffset = _expandedCandidateOffset.asSharedFlow()
 
+    private fun hasMoreCandidates(): Boolean =
+        (totalCandidates < 0 && !exhausted && loadedCandidates.isNotEmpty()) ||
+            loadedCandidates.size < totalCandidates
+
     private fun refreshExpanded(firstPageCount: Int) {
         _expandedCandidateOffset.tryEmit(firstPageCount)
+        val isEmpty = loadedCandidates.isEmpty() || if (adapter.total >= 0) {
+            firstPageCount >= adapter.total
+        } else {
+            // total < 0 means unknown total (e.g., Rime); keep expand button visible unless exhausted
+            exhausted && firstPageCount >= loadedCandidates.size
+        }
         bar.expandButtonStateMachine.push(
             ExpandedCandidatesUpdated,
-            ExpandedCandidatesEmpty to (adapter.total == firstPageCount || adapter.total <= 0)
+            ExpandedCandidatesEmpty to isEmpty
         )
     }
 
@@ -117,7 +135,7 @@ class HorizontalCandidateComponent :
             dividerDrawable = dividerDrawable,
             onCandidateClick = { index ->
                 if (index in 0 until loadedCandidates.size) {
-                    fcitx.launchOnReady { it.select(index) }
+                    service.postFcitxJob { select(index) }
                 }
             },
             onCandidateLongClick = { index, word, anchor ->
@@ -241,14 +259,17 @@ class HorizontalCandidateComponent :
             maxSpanCount = maxSpanCountPref.getValue(),
             maxPages = maxPages
         )
-        pageAdapter.submit(loadedCandidates.toList(), pages)
+        pageAdapter.submit(loadedCandidates.toList(), pages, rerankedMovedIndices)
         if (resetScroll) {
             currentPage = 0
             layoutManager.scrollToPositionWithOffset(0, 0)
             resetChildTransforms(view)
         }
         refreshExpanded(pages.firstOrNull()?.end ?: 0)
-        if (allowSwipe && loadedCandidates.size < totalCandidates && pages.size <= 2) {
+        // Only prefetch eagerly when initial candidates fit on a single page (so swipe
+        // paging still has a second page ready on wide tablets); otherwise defer prefetching
+        // until the user actually begins dragging or scrolls near the end.
+        if (allowSwipe && hasMoreCandidates() && pages.size < 2) {
             prefetchMoreIfNeeded()
         }
     }
@@ -274,22 +295,26 @@ class HorizontalCandidateComponent :
             maxPages = Int.MAX_VALUE
         )
         pages = head + tail
-        pageAdapter.submit(loadedCandidates.toList(), pages)
+        pageAdapter.appendTail(loadedCandidates.toList(), keepCount, pages, rerankedMovedIndices)
     }
 
     private fun prefetchMoreIfNeeded() {
         if (!swipePaging || fetchingMore) return
-        if (loadedCandidates.size >= totalCandidates || totalCandidates <= 0) return
+        if (!hasMoreCandidates()) return
         if (currentPage < pages.size - 2) return
 
         val gen = updateGeneration
         val offset = loadedCandidates.size
         fetchingMore = true
-        fcitx.launchOnReady { service ->
-            val extra = service.getCandidates(offset, PREFETCH_BATCH_SIZE)
+        prefetchJob?.cancel()
+        prefetchJob = fcitx.lifecycleScope.launch {
+            val extra = fcitx.runOnReady { getCandidates(offset, PREFETCH_BATCH_SIZE) }
             view.post {
                 if (gen != updateGeneration) return@post
                 fetchingMore = false
+                if (extra.size < PREFETCH_BATCH_SIZE) {
+                    exhausted = true
+                }
                 if (extra.isNotEmpty() && loadedCandidates.size == offset) {
                     loadedCandidates.addAll(extra)
                     repackTailAfterAppend()
@@ -302,13 +327,17 @@ class HorizontalCandidateComponent :
         val candidates = data.candidates
         val total = data.total
         updateGeneration++
+        prefetchJob?.cancel()
+        prefetchJob = null
         fetchingMore = false
+        exhausted = false
         currentPage = 0
 
         loadedCandidates.clear()
         loadedCandidates.addAll(candidates)
         totalCandidates = total
-        adapter.updateCandidates(candidates, total)
+        rerankedMovedIndices = LearningFeature.getMovedCandidateIndices(candidates)
+        adapter.updateCandidates(candidates, total, notify = false)
 
         pendingRebuildOnMeasure = false
         rebuildAllPages(resetScroll = true)

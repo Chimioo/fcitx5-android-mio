@@ -33,10 +33,12 @@ open class HorizontalCandidateViewAdapter(val theme: Theme) :
         private set
 
     @SuppressLint("NotifyDataSetChanged")
-    fun updateCandidates(data: Array<CandidateWord>, total: Int) {
+    fun updateCandidates(data: Array<CandidateWord>, total: Int, notify: Boolean = true) {
         this.candidates = data
         this.total = total
-        notifyDataSetChanged()
+        if (notify) {
+            notifyDataSetChanged()
+        }
     }
 
     override fun getItemCount() = candidates.size

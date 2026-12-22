@@ -8,14 +8,9 @@ import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.broadcast.PunctuationComponent
 import org.fcitx.fcitx5.android.input.dependency.context
-import org.fcitx.fcitx5.android.input.dependency.inputMethodService
 import org.fcitx.fcitx5.android.input.dependency.theme
 import org.fcitx.fcitx5.android.input.keyboard.KeyAction
 import org.fcitx.fcitx5.android.input.keyboard.KeyDef
@@ -33,13 +28,12 @@ import java.util.LinkedList
 class PopupComponent :
     UniqueComponent<PopupComponent>(), Dependent, ManagedHandler by managedHandler() {
 
-    private val service by manager.inputMethodService()
     private val context by manager.context()
     private val theme by manager.theme()
     private val punctuation: PunctuationComponent by manager.must()
 
     private val showingEntryUi = HashMap<Int, PopupEntryUi>()
-    private val dismissJobs = HashMap<Int, Job>()
+    private val dismissRunnables = HashMap<Int, Runnable>()
     private val freeEntryUi = LinkedList<PopupEntryUi>()
 
     private val showingContainerUi = HashMap<Int, PopupContainerUi>()
@@ -80,13 +74,22 @@ class PopupComponent :
         }
     }
 
+    private fun cancelPendingDismiss(viewId: Int) {
+        dismissRunnables.remove(viewId)?.let { root.removeCallbacks(it) }
+    }
+
+    private fun positionPopupEntry(popup: PopupEntryUi, bounds: Rect) {
+        popup.root.translationX = ((bounds.left + bounds.right - popupWidth) / 2).toFloat()
+        popup.root.translationY = (bounds.bottom - popupHeight - keyBottomMargin).toFloat()
+    }
+
     private fun showPopup(viewId: Int, content: String, bounds: Rect) {
         showingEntryUi[viewId]?.apply {
-            dismissJobs[viewId]?.also {
-                dismissJobs.remove(viewId)?.cancel()
-            }
+            cancelPendingDismiss(viewId)
             lastShowTime = System.currentTimeMillis()
+            positionPopupEntry(this, bounds)
             setText(content)
+            root.visibility = View.VISIBLE
             return
         }
         val popup = (freeEntryUi.poll()
@@ -94,20 +97,16 @@ class PopupComponent :
             lastShowTime = System.currentTimeMillis()
             setText(content)
         }
-        popup.root.layoutParams = FrameLayout.LayoutParams(popupWidth, popupHeight).apply {
-            // align popup bottom with key border bottom [^1]
-            topMargin = bounds.bottom - popupHeight - keyBottomMargin
-            leftMargin = (bounds.left + bounds.right - popupWidth) / 2
-        }
-        // make sure that popup.root does not have parent view before adding it under root container
-        // it's wired that on some devices it would have a parent view despite it was newly created
-        // or just polled from freeEntryUi
         if (popup.root.parent == null) {
+            popup.root.layoutParams = FrameLayout.LayoutParams(popupWidth, popupHeight)
             root.addView(popup.root)
         } else if (popup.root.parent !== root) {
             (popup.root.parent as? ViewGroup)?.removeView(popup.root)
+            popup.root.layoutParams = FrameLayout.LayoutParams(popupWidth, popupHeight)
             root.addView(popup.root)
         }
+        positionPopupEntry(popup, bounds)
+        popup.root.visibility = View.VISIBLE
         showingEntryUi[viewId] = popup
     }
 
@@ -186,15 +185,19 @@ class PopupComponent :
     private fun dismissPopup(viewId: Int) {
         dismissPopupContainer(viewId)
         showingEntryUi[viewId]?.also {
+            cancelPendingDismiss(viewId)
             val timeLeft = it.lastShowTime + hideThreshold - System.currentTimeMillis()
             if (timeLeft <= 0L) {
                 dismissPopupEntry(viewId, it)
             } else {
-                dismissJobs[viewId] = service.lifecycleScope.launch {
-                    delay(timeLeft)
-                    dismissPopupEntry(viewId, it)
-                    dismissJobs.remove(viewId)
+                val r = Runnable {
+                    dismissRunnables.remove(viewId)
+                    if (showingEntryUi[viewId] === it) {
+                        dismissPopupEntry(viewId, it)
+                    }
                 }
+                dismissRunnables[viewId] = r
+                root.postDelayed(r, timeLeft)
             }
         }
     }
@@ -207,17 +210,18 @@ class PopupComponent :
     }
 
     private fun dismissPopupEntry(viewId: Int, popup: PopupEntryUi) {
+        cancelPendingDismiss(viewId)
         showingEntryUi.remove(viewId)
-        root.removeView(popup.root)
+        popup.root.visibility = View.INVISIBLE
         freeEntryUi.add(popup)
     }
 
     fun dismissAll() {
         // avoid modifying collection while iterating
-        dismissJobs.forEach { (_, job) ->
-            job.cancel()
+        dismissRunnables.forEach { (_, runnable) ->
+            root.removeCallbacks(runnable)
         }
-        dismissJobs.clear()
+        dismissRunnables.clear()
         // too
         showingContainerUi.forEach { (_, container) ->
             root.removeView(container.root)
@@ -225,7 +229,7 @@ class PopupComponent :
         showingContainerUi.clear()
         // too too
         showingEntryUi.forEach { (_, entry) ->
-            root.removeView(entry.root)
+            entry.root.visibility = View.INVISIBLE
             freeEntryUi.add(entry)
         }
         showingEntryUi.clear()

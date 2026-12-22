@@ -5,6 +5,7 @@
 package org.fcitx.fcitx5.android.input.clipboard
 
 import android.os.Build
+import android.util.LruCache
 import android.view.View
 import android.view.ViewGroup
 import android.widget.PopupMenu
@@ -21,7 +22,8 @@ import kotlin.math.min
 abstract class ClipboardAdapter(
     private val theme: Theme,
     private val entryRadius: Float,
-    private val maskSensitive: Boolean
+    private val maskSensitive: Boolean,
+    var entityRecognitionEnabled: Boolean = true
 ) : PagingDataAdapter<ClipboardEntry, ClipboardAdapter.ViewHolder>(diffCallback) {
 
     companion object {
@@ -44,7 +46,7 @@ abstract class ClipboardAdapter(
         /**
          * excerpt text to show on ClipboardEntryUi, to reduce render time of very long text
          * @param str text to excerpt
-         * @param mask mask text content with "â€?
+         * @param mask mask text content with "â€¢"
          * @param lines max output lines
          * @param chars max chars per output line
          */
@@ -82,6 +84,19 @@ abstract class ClipboardAdapter(
     }
 
     private var popupMenu: PopupMenu? = null
+    private val entityCache =
+        LruCache<Int, Pair<String, List<ClipboardEntityRecognizer.ClipboardEntity>>>(128)
+
+    private fun recognizeEntitiesCached(entry: ClipboardEntry): List<ClipboardEntityRecognizer.ClipboardEntity> {
+        val cached = entityCache.get(entry.id)
+        if (cached != null && cached.first == entry.text) {
+            return cached.second
+        }
+        val computed = ClipboardEntityRecognizer.recognize(entry.text)
+            .filterNot { it.value == entry.text }
+        entityCache.put(entry.id, entry.text to computed)
+        return computed
+    }
 
     class ViewHolder(val entryUi: ClipboardEntryUi) : RecyclerView.ViewHolder(entryUi.root)
 
@@ -91,7 +106,16 @@ abstract class ClipboardAdapter(
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         val entry = getItem(position) ?: return
         with(holder.entryUi) {
-            setEntry(excerptText(entry.text, entry.sensitive && maskSensitive), entry.category, entry.pinned)
+            val isMasked = entry.sensitive && maskSensitive
+            setEntry(excerptText(entry.text, isMasked), entry.category, entry.pinned)
+            val entities = if (entityRecognitionEnabled && !isMasked) {
+                recognizeEntitiesCached(entry)
+            } else {
+                emptyList()
+            }
+            setEntities(entities) { entityText ->
+                onEntityClick(entityText)
+            }
             root.setOnClickListener {
                 onPaste(entry)
             }
@@ -142,6 +166,8 @@ abstract class ClipboardAdapter(
 
     abstract fun onPaste(entry: ClipboardEntry)
 
+    abstract fun onEntityClick(text: String)
+
     abstract fun onPin(id: Int)
 
     abstract fun onUnpin(id: Int)
@@ -155,4 +181,3 @@ abstract class ClipboardAdapter(
     abstract fun onDelete(id: Int)
 
 }
-

@@ -8,6 +8,7 @@ package org.fcitx.fcitx5.android.input.candidates.horizontal
 import android.annotation.SuppressLint
 import android.graphics.Paint
 import android.graphics.drawable.Drawable
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -49,11 +50,20 @@ internal class CandidatePagePacker(
         }
     }
 
+    private val textWidthCache = LruCache<String, Int>(512)
+
+    private fun measureTextCached(s: String): Int {
+        textWidthCache.get(s)?.let { return it }
+        val w = ceil(paint.measureText(s)).toInt()
+        textWidthCache.put(s, w)
+        return w
+    }
+
     fun measureCandidateWidth(candidate: CandidateWord, minWidth: Int, maxWidth: Int): Int {
-        val textWidth = ceil(paint.measureText(candidate.text)).toInt()
+        val textWidth = measureTextCached(candidate.text)
         val commentWidth = if (candidate.comment.isNotBlank()) {
             val sep = if (candidate.spaceBetweenComment) " " else ""
-            ceil(paint.measureText(sep + candidate.comment)).toInt()
+            measureTextCached(sep + candidate.comment)
         } else {
             0
         }
@@ -132,16 +142,45 @@ internal class HorizontalCandidatePageAdapter(
     class PageViewHolder(val row: LinearLayout) : RecyclerView.ViewHolder(row) {
         val slots = ArrayList<CandidateItemUi>()
         val boundCandidates = ArrayList<CandidateWord>()
+        val boundDots = ArrayList<Boolean>()
+        val boundIndices = ArrayList<Int>()
     }
 
     private var candidates: List<CandidateWord> = emptyList()
     private var pages: List<CandidatePage> = emptyList()
+    private var movedIndices: Set<Int> = emptySet()
 
     @SuppressLint("NotifyDataSetChanged")
-    fun submit(candidates: List<CandidateWord>, pages: List<CandidatePage>) {
+    fun submit(
+        candidates: List<CandidateWord>,
+        pages: List<CandidatePage>,
+        movedIndices: Set<Int> = emptySet()
+    ) {
         this.candidates = candidates
         this.pages = pages
+        this.movedIndices = movedIndices
         notifyDataSetChanged()
+    }
+
+    fun appendTail(
+        candidates: List<CandidateWord>,
+        keepCount: Int,
+        newPages: List<CandidatePage>,
+        movedIndices: Set<Int> = emptySet()
+    ) {
+        val oldCount = this.pages.size
+        this.candidates = candidates
+        this.pages = newPages
+        this.movedIndices = movedIndices
+        val newCount = newPages.size
+        if (keepCount < oldCount && keepCount < newCount) {
+            notifyItemChanged(keepCount)
+        }
+        if (newCount > oldCount) {
+            notifyItemRangeInserted(oldCount, newCount - oldCount)
+        } else if (newCount < oldCount) {
+            notifyItemRangeRemoved(newCount, oldCount - newCount)
+        }
     }
 
     override fun getItemCount(): Int = pages.size
@@ -169,11 +208,25 @@ internal class HorizontalCandidatePageAdapter(
             val ui = if (i < holder.slots.size) {
                 holder.slots[i]
             } else {
+                val slotIdx = i
                 CandidateItemUi(row.context, theme).apply {
                     root.setPaddingDp(10, 0, 10, 0)
+                    root.setOnClickListener {
+                        val idx = holder.boundIndices[slotIdx]
+                        if (idx >= 0) onCandidateClick(idx)
+                    }
+                    root.setOnLongClickListener {
+                        val idx = holder.boundIndices[slotIdx]
+                        if (idx >= 0) {
+                            onCandidateLongClick(idx, holder.boundCandidates[slotIdx].text, root)
+                        }
+                        true
+                    }
                 }.also {
                     holder.slots.add(it)
                     holder.boundCandidates.add(CandidateWord.Empty)
+                    holder.boundDots.add(false)
+                    holder.boundIndices.add(-1)
                 }
             }
             if (ui.root.parent == null) {
@@ -191,16 +244,12 @@ internal class HorizontalCandidatePageAdapter(
                 lp.height = ViewGroup.LayoutParams.MATCH_PARENT
                 ui.root.layoutParams = lp
             }
-            if (holder.boundCandidates[i] != candidate) {
+            holder.boundIndices[i] = globalIdx
+            val showDot = globalIdx in movedIndices
+            if (holder.boundCandidates[i] != candidate || holder.boundDots[i] != showDot) {
                 holder.boundCandidates[i] = candidate
-                ui.updateCandidate(candidate)
-            }
-            ui.root.setOnClickListener {
-                onCandidateClick(globalIdx)
-            }
-            ui.root.setOnLongClickListener {
-                onCandidateLongClick(globalIdx, candidate.text, ui.root)
-                true
+                holder.boundDots[i] = showDot
+                ui.updateCandidate(candidate, showDot)
             }
         }
         resetPageTransform(row)
@@ -208,9 +257,9 @@ internal class HorizontalCandidatePageAdapter(
 
     override fun onViewRecycled(holder: PageViewHolder) {
         for (i in 0 until holder.slots.size) {
-            holder.slots[i].root.setOnClickListener(null)
-            holder.slots[i].root.setOnLongClickListener(null)
             holder.boundCandidates[i] = CandidateWord.Empty
+            holder.boundDots[i] = false
+            holder.boundIndices[i] = -1
         }
         resetPageTransform(holder.row)
     }

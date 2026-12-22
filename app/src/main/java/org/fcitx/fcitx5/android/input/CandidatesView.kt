@@ -18,7 +18,6 @@ import androidx.annotation.Size
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.daemon.FcitxConnection
-import org.fcitx.fcitx5.android.daemon.launchOnReady
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.candidates.floating.PagedCandidatesUi
@@ -65,6 +64,7 @@ class CandidatesView(
     private val parentSize = floatArrayOf(0f, 0f)
 
     private var shouldUpdatePosition = false
+    private var observersRegistered = false
 
     /**
      * layout update may or may not cause [CandidatesView]'s size [onSizeChanged],
@@ -99,10 +99,10 @@ class CandidatesView(
 
     private val candidatesUi = PagedCandidatesUi(
         ctx, theme, setupTextView,
-        onCandidateClick = { index -> fcitx.launchOnReady { it.select(index) } },
+        onCandidateClick = { index -> service.postFcitxJob { select(index) } },
         onCandidateAction = { index, text, view -> showCandidateActionMenu(index, text, view) },
-        onPrevPage = { fcitx.launchOnReady { it.offsetCandidatePage(-1) } },
-        onNextPage = { fcitx.launchOnReady { it.offsetCandidatePage(1) } }
+        onPrevPage = { service.postFcitxJob { offsetCandidatePage(-1) } },
+        onNextPage = { service.postFcitxJob { offsetCandidatePage(1) } }
     )
 
     override fun onStartHandleFcitxEvent() {
@@ -147,7 +147,7 @@ class CandidatesView(
 
     private fun updatePosition() {
         if (visibility != VISIBLE) {
-            // skip unnecessary updates
+            shouldUpdatePosition = false
             return
         }
         val (parentWidth, parentHeight) = parentSize
@@ -243,10 +243,24 @@ class CandidatesView(
         return insets
     }
 
+    private fun updateTreeObservers(attached: Boolean = isAttachedToWindow) {
+        val want = attached && visibility == VISIBLE
+        if (want == observersRegistered) return
+        if (want) {
+            viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
+            viewTreeObserver.addOnPreDrawListener(preDrawListener)
+            shouldUpdatePosition = true
+        } else {
+            viewTreeObserver.removeOnPreDrawListener(preDrawListener)
+            viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+            shouldUpdatePosition = false
+        }
+        observersRegistered = want
+    }
+
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        viewTreeObserver.addOnGlobalLayoutListener(layoutListener)
-        viewTreeObserver.addOnPreDrawListener(preDrawListener)
+        updateTreeObservers(attached = true)
     }
 
     override fun setVisibility(visibility: Int) {
@@ -254,11 +268,11 @@ class CandidatesView(
             touchEventReceiverWindow.dismiss()
         }
         super.setVisibility(visibility)
+        updateTreeObservers()
     }
 
     override fun onDetachedFromWindow() {
-        viewTreeObserver.removeOnPreDrawListener(preDrawListener)
-        viewTreeObserver.removeOnGlobalLayoutListener(layoutListener)
+        updateTreeObservers(attached = false)
         touchEventReceiverWindow.dismiss()
         super.onDetachedFromWindow()
     }

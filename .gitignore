@@ -1,6 +1,7 @@
 # Module :app
 # Installed data
 /app/src/main/assets/usr/
+/app/src/learning/assets/usr/
 # Generated asset descriptor
 /app/src/main/assets/descriptor.json
 

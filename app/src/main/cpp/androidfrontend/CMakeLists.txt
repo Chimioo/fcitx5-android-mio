@@ -1,7 +1,15 @@
 add_definitions(-DFCITX_GETTEXT_DOMAIN=\"fcitx5-android\")
 
-add_library(androidfrontend MODULE androidfrontend.cpp)
+set(ANDROIDFRONTEND_SRCS androidfrontend.cpp)
+if(MIO_ENABLE_SMART_LEARNING)
+    list(APPEND ANDROIDFRONTEND_SRCS androidfrontend_learning.cpp)
+endif()
+
+add_library(androidfrontend MODULE ${ANDROIDFRONTEND_SRCS})
 target_link_libraries(androidfrontend Fcitx5::Core)
+if(MIO_ENABLE_SMART_LEARNING)
+    target_compile_definitions(androidfrontend PRIVATE MIO_ENABLE_SMART_LEARNING)
+endif()
 
 configure_file(androidfrontend.conf.in.in androidfrontend.conf.in @ONLY)
 fcitx5_translate_desktop_file(${CMAKE_CURRENT_BINARY_DIR}/androidfrontend.conf.in androidfrontend.conf)

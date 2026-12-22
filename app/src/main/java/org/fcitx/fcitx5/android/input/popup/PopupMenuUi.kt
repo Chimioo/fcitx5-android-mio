@@ -102,7 +102,7 @@ class PopupMenuUi(
         }
         newColumn = limitIndex(newColumn, columnCount)
         val newFocus = columnOrder[newColumn]
-        if (newFocus < keyViews.size) {
+        if (newFocus < keyViews.size && newFocus != focusedIndex) {
             markInactive(focusedIndex)
             markFocus(newFocus)
             focusedIndex = newFocus

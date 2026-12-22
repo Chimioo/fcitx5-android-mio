@@ -12,7 +12,6 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/statusarea.h>
 #include <fcitx-utils/event.h>
-
 #include "androidfrontend.h"
 
 namespace fcitx {
@@ -30,17 +29,19 @@ public:
     }
 
     ~AndroidInputContext() override {
-        frontend_->releaseInputContext(uid_);
+        frontend_->releaseInputContext(uid_, this);
         destroy();
     }
 
     [[nodiscard]] const char *frontend() const override { return "androidfrontend"; }
 
     void commitStringImpl(const std::string &text) override {
+        frontend_->learning().flushLearningSyncEvents();
         frontend_->commitString(text, -1);
     }
 
     void commitStringWithCursorImpl(const std::string &text, size_t cursor) override {
+        frontend_->learning().flushLearningSyncEvents();
         frontend_->commitString(text, static_cast<int>(cursor));
     }
 
@@ -63,9 +64,30 @@ public:
         frontend_->updateClientPreedit(filterText(inputPanel().clientPreedit()));
     }
 
+    std::vector<CandidateActionEntity> getCandidateTabActions() {
+        std::vector<CandidateActionEntity> tabs;
+        const InputPanel &ip = inputPanel();
+        if (ip.empty()) {
+            return tabs;
+        }
+        auto list = ip.candidateList();
+        if (list) {
+            auto tabbed = list->toTabbed();
+            if (tabbed) {
+                auto tabActions = tabbed->tabActions();
+                tabs.reserve(tabActions.size());
+                for (const auto &a: tabActions) {
+                    tabs.emplace_back(a);
+                }
+            }
+        }
+        return tabs;
+    }
+
     void updateInputPanel() {
         const InputPanel &ip = inputPanel();
         if (ip.empty()) {
+          learningState_.reset();
           frontend_->updateInputPanel(/*preedit=*/{},
                                       /*auxUp=*/ip.overlayMessage(),
                                       /*auxDown=*/{},
@@ -73,15 +95,8 @@ public:
           return;
         }
         std::vector<CandidateActionEntity> tabs;
-        auto list = ip.candidateList();
-        if (list) {
-            auto tabbed = ip.candidateList()->toTabbed();
-            if (tabbed) {
-                auto tabActions = tabbed->tabActions();
-                for (const auto &a: tabActions) {
-                    tabs.emplace_back(a);
-                }
-            }
+        if (frontend_->candidateTabsEnabled()) {
+            tabs = getCandidateTabActions();
         }
         frontend_->updateInputPanel(
                 filterText(ip.preedit()),
@@ -89,6 +104,10 @@ public:
                 filterText(ip.auxDown()),
                 tabs
         );
+    }
+
+    void maybeRerankCandidates() {
+        frontend_->learning().maybeRerankCandidates(this, learningState_);
     }
 
     void updateCandidatesBulk() {
@@ -182,11 +201,16 @@ public:
 
     std::vector<CandidateEntity> getCandidates(const int offset, const int limit) {
         std::vector<CandidateEntity> candidates;
+        if (offset < 0 || limit <= 0) {
+            return candidates;
+        }
+        constexpr int kMaxCandidatesPerFetch = 256;
+        const int clampedLimit = std::min(limit, kMaxCandidatesPerFetch);
         const auto &list = inputPanel().candidateList();
         if (list) {
-            const int last = offset + limit;
+            const int last = offset + clampedLimit;
             const auto &bulk = list->toBulk();
-            if (bulk) {
+            if (frontend_->pagingMode() == 0 && bulk) {
                 const int totalSize = bulk->totalSize();
                 const int end = totalSize < 0 ? last : std::min(totalSize, last);
                 for (int i = offset; i < end; i++) {
@@ -208,26 +232,29 @@ public:
 
     std::vector<CandidateActionEntity> getCandidateAction(const int idx) {
         std::vector<CandidateActionEntity> actions;
+        if (idx < 0) return actions;
         const auto &list = inputPanel().candidateList();
         if (list) {
             const auto &actionable = list->toActionable();
             if (actionable) {
-                if (idx >= list->size()) {
-                    const auto &bulk = list->toBulk();
-                    if (bulk) {
-                        try {
-                            const auto &c = bulk->candidateFromAll(idx);
-                            for (const auto &a: actionable->candidateActions(c)) {
-                                actions.emplace_back(a);
-                            }
-                        } catch (const std::exception &e) {
-                            FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
+                const auto *bulk = list->toBulk();
+                if (frontend_->pagingMode() == 0 && bulk) {
+                    try {
+                        const auto &c = bulk->candidateFromAll(idx);
+                        for (const auto &a: actionable->candidateActions(c)) {
+                            actions.emplace_back(a);
                         }
+                    } catch (const std::exception &e) {
+                        FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
                     }
-                } else {
-                    const auto &c = list->candidate(idx);
-                    for (const auto &a: actionable->candidateActions(c)) {
-                        actions.emplace_back(a);
+                } else if (idx < list->size()) {
+                    try {
+                        const auto &c = list->candidate(idx);
+                        for (const auto &a: actionable->candidateActions(c)) {
+                            actions.emplace_back(a);
+                        }
+                    } catch (const std::exception &e) {
+                        FCITX_WARN() << "getCandidateAction(" << idx << ") failed:" << e.what();
                     }
                 }
             }
@@ -236,23 +263,26 @@ public:
     }
 
     void triggerCandidateAction(const int idx, const int actionIdx) {
+        if (idx < 0) return;
         const auto &list = inputPanel().candidateList();
         if (!list) return;
         const auto &actionable = list->toActionable();
         if (!actionable) return;
-        if (idx >= list->size()) {
-            const auto &bulk = list->toBulk();
-            if (bulk) {
-                try {
-                    const auto &c = bulk->candidateFromAll(idx);
-                    actionable->triggerAction(c, actionIdx);
-                } catch (const std::exception &e) {
-                    FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
-                }
+        const auto *bulk = list->toBulk();
+        if (frontend_->pagingMode() == 0 && bulk) {
+            try {
+                const auto &c = bulk->candidateFromAll(idx);
+                actionable->triggerAction(c, actionIdx);
+            } catch (const std::exception &e) {
+                FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
             }
-        } else {
-            const auto &c = list->candidate(idx);
-            actionable->triggerAction(c, actionIdx);
+        } else if (idx < list->size()) {
+            try {
+                const auto &c = list->candidate(idx);
+                actionable->triggerAction(c, actionIdx);
+            } catch (const std::exception &e) {
+                FCITX_WARN() << "triggerCandidateAction(" << idx << ") failed:" << e.what();
+            }
         }
     }
 
@@ -292,6 +322,7 @@ public:
 private:
     AndroidFrontend *frontend_;
     int uid_;
+    LearningICState learningState_;
 
     inline Text filterText(const Text &orig) {
         return frontend_->instance()->outputFilter(this, orig);
@@ -318,13 +349,15 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
           activeIC_(nullptr),
           icCache_(),
           eventHandlers_(),
-          pagingMode_(0) {
+          pagingMode_(0),
+          learning_(instance) {
     eventHandlers_.emplace_back(instance_->watchEvent(
             EventType::InputContextInputMethodActivated,
             EventWatcherPhase::Default,
             [this](Event &event) {
                 auto &e = static_cast<InputMethodActivatedEvent &>(event);
                 if (e.inputContext() != activeIC_) return;
+                learning_.onInputMethodActivated();
                 imChangeCallback(makeInputMethodStatus(activeIC_));
             }
     ));
@@ -347,6 +380,8 @@ AndroidFrontend::AndroidFrontend(Instance *instance)
                 if (e.inputContext() != activeIC_) return;
                 switch (e.component()) {
                     case UserInterfaceComponent::InputPanel: {
+                        learning_.flushLearningSyncEvents();
+                        activeIC_->maybeRerankCandidates();
                         activeIC_->updateInputPanel();
                         if (pagingMode_ == 0) {
                             activeIC_->updateCandidatesBulk();
@@ -395,7 +430,10 @@ void AndroidFrontend::updateInputPanel(const Text &preedit, const Text &auxUp, c
     inputPanelCallback(preedit, auxUp, auxDown, tabs);
 }
 
-void AndroidFrontend::releaseInputContext(const int uid) {
+void AndroidFrontend::releaseInputContext(const int uid, const AndroidInputContext *ic) {
+    if (ic && activeIC_ == ic) {
+        activeIC_ = nullptr;
+    }
     icCache_.release(uid);
 }
 
@@ -458,6 +496,7 @@ void AndroidFrontend::activateInputContext(const int uid, const std::string &pkg
         icCache_.insert(uid, ic);
         ic->setFocusGroup(&focusGroup_);
     }
+    learning_.setActiveAppPackage(pkgName);
 }
 
 InputContext *AndroidFrontend::activeInputContext() const {
@@ -473,7 +512,26 @@ void AndroidFrontend::deactivateInputContext(const int uid) {
 
 void AndroidFrontend::setCapabilityFlags(uint64_t flag) {
     if (!activeIC_) return;
-    activeIC_->setCapabilityFlags(CapabilityFlags(flag));
+    const auto next = CapabilityFlags(flag);
+    const bool wasSensitive = activeIC_->capabilityFlags().testAny(CapabilityFlag::PasswordOrSensitive);
+    activeIC_->setCapabilityFlags(next);
+    // An editor may change field type without changing UID or focus. Never
+    // carry unfinished text, displayed predictions or undo across that edge.
+    if (wasSensitive != next.testAny(CapabilityFlag::PasswordOrSensitive)) {
+        if (activeIC_->hasFocus()) {
+            activeIC_->reset();
+        } else {
+            if (auto *engine = instance_->inputMethodEngine(activeIC_)) {
+                if (const auto *entry = instance_->inputMethodEntry(activeIC_)) {
+                    InputContextEvent resetEvent(activeIC_, EventType::InputContextReset);
+                    engine->reset(*entry, resetEvent);
+                }
+            }
+            activeIC_->inputPanel().reset();
+            activeIC_->updatePreedit();
+            activeIC_->updateUserInterface(UserInterfaceComponent::InputPanel);
+        }
+    }
 }
 
 void AndroidFrontend::setCandidateListCallback(const CandidateListCallback &callback) {
@@ -495,6 +553,7 @@ void AndroidFrontend::showToast(const std::string &s) {
 
 void AndroidFrontend::setCandidatePagingMode(const int mode) {
     pagingMode_ = mode;
+    if (!activeIC_) return;
     if (mode == 0) {
         activeIC_->updateCandidatesBulk();
     } else {
@@ -515,6 +574,20 @@ void AndroidFrontend::triggerCandidateListTabAction(int id) {
     if (!activeIC_) return;
     activeIC_->triggerTabAction(id);
 }
+
+std::vector<CandidateActionEntity> AndroidFrontend::setCandidateTabsEnabled(bool enabled) {
+    candidateTabsEnabled_ = enabled;
+    if (enabled && activeIC_) {
+        return activeIC_->getCandidateTabActions();
+    }
+    return {};
+}
+
+#ifdef MIO_ENABLE_SMART_LEARNING
+void AndroidFrontend::setSurroundingText(const std::string &text, int cursor, int anchor) {
+    learning_.setSurroundingText(activeIC_, text, cursor, anchor);
+}
+#endif
 
 void AndroidFrontend::setCommitStringCallback(const CommitStringCallback &callback) {
     commitStringCallback = callback;
@@ -555,6 +628,20 @@ void AndroidFrontend::setPagedCandidateCallback(const PagedCandidateCallback &ca
 void AndroidFrontend::setSwitchInputMethodCallback(const SwitchInputMethodCallback &callback) {
     switchInputMethodCallback = callback;
 }
+
+#ifdef MIO_ENABLE_SMART_LEARNING
+void AndroidFrontend::setCandidateRerankCallback(const CandidateRerankCallback &callback) {
+    learning_.setCandidateRerankCallback(callback);
+}
+
+void AndroidFrontend::setLearningSyncCallback(const LearningSyncCallback &callback) {
+    learning_.setLearningSyncCallback(callback);
+}
+
+void AndroidFrontend::flushLearningSyncEvents() {
+    learning_.flushLearningSyncEvents();
+}
+#endif
 
 InputMethodStatus AndroidFrontend::makeInputMethodStatus(InputContext *ic) {
     auto *entry = instance_->inputMethodEntry(ic);

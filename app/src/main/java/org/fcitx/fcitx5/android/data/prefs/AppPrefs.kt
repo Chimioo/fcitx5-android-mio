@@ -21,13 +21,14 @@ import org.fcitx.fcitx5.android.input.keyboard.KeyboardHeightPercentBase
 import org.fcitx.fcitx5.android.input.keyboard.LangSwitchBehavior
 import org.fcitx.fcitx5.android.input.keyboard.SpaceLongPressBehavior
 import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
+import org.fcitx.fcitx5.android.input.phrase.PhraseEntryLocation
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.vibrator
 
-class AppPrefs(private val sharedPreferences: SharedPreferences) {
+class AppPrefs(internal val sharedPreferences: SharedPreferences) {
 
     inner class Internal : ManagedPreferenceInternal(sharedPreferences) {
         val firstRun = bool("first_run", true)
@@ -399,6 +400,15 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val clipboardMaskSensitive = switch(
             R.string.clipboard_mask_sensitive, "clipboard_mask_sensitive", true
         ) { clipboardListening.getValue() }
+        val clipboardSingleColumn = switch(
+            R.string.clipboard_single_column, "clipboard_single_column", false
+        ) { clipboardListening.getValue() }
+        val clipboardEntityRecognition = switch(
+            R.string.clipboard_entity_recognition,
+            "clipboard_entity_recognition",
+            true,
+            summary = R.string.clipboard_entity_recognition_summary
+        ) { clipboardListening.getValue() }
         val syncClipboardEnabled = switch(
             R.string.sync_clipboard_enable, "sync_clipboard_enable", false
         ) { clipboardListening.getValue() }
@@ -420,6 +430,20 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
         val syncClipboardWriteSystem = switch(
             R.string.sync_clipboard_write_system, "sync_clipboard_write_system", true
         ) { clipboardListening.getValue() && syncClipboardEnabled.getValue() }
+    }
+
+    inner class CommonPhrase : ManagedPreferenceCategory(R.string.common_phrase, sharedPreferences) {
+        val phraseEntryLocation = enumList(
+            R.string.phrase_entry_location,
+            "phrase_entry_location",
+            PhraseEntryLocation.Toolbar
+        )
+        val phraseReturnAfterInsert = switch(
+            R.string.phrase_return_after_insert, "phrase_return_after_insert", false
+        )
+        val phraseSingleColumn = switch(
+            R.string.phrase_single_column, "phrase_single_column", false
+        )
     }
 
     inner class Voice : ManagedPreferenceCategory(R.string.voice_input, sharedPreferences) {
@@ -527,6 +551,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
     val keyboard = Keyboard().register()
     val candidates = Candidates().register()
     val clipboard = Clipboard().register()
+    val commonPhrase = CommonPhrase().register()
     val symbols = Symbols().register()
     val advanced = Advanced().register()
     val voice = Voice().register()
@@ -534,7 +559,10 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
     @Keep
     private val onSharedPreferenceChangeListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == null) return@OnSharedPreferenceChangeListener
+            if (key == null) {
+                providers.forEach { it.invalidateAllCaches() }
+                return@OnSharedPreferenceChangeListener
+            }
             providers.forEach {
                 it.fireChange(key)
             }
@@ -558,6 +586,7 @@ class AppPrefs(private val sharedPreferences: SharedPreferences) {
                 keyboard,
                 candidates,
                 clipboard,
+                commonPhrase,
                 voice
             ).forEach { category ->
                 category.managedPreferences.forEach {

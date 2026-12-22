@@ -67,11 +67,11 @@ import org.fcitx.fcitx5.android.daemon.FcitxDaemon
 import org.fcitx.fcitx5.android.data.InputFeedbacks
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
 import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
-import org.fcitx.fcitx5.android.data.prefs.ManagedPreferenceProvider
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.cursor.CursorTracker
+import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.input.voice.VoiceEngineRegistry
 import org.fcitx.fcitx5.android.input.voice.VoiceInputController
 import org.fcitx.fcitx5.android.input.voice.VoiceInputUiState
@@ -82,6 +82,7 @@ import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.forceShowSelf
 import org.fcitx.fcitx5.android.utils.inputMethodManager
+import org.fcitx.fcitx5.android.BuildConfig
 import org.fcitx.fcitx5.android.utils.isTypeNull
 import org.fcitx.fcitx5.android.utils.monitorCursorAnchor
 import org.fcitx.fcitx5.android.utils.styledColorOrDefault
@@ -90,12 +91,13 @@ import org.fcitx.fcitx5.android.utils.withBatchEdit
 import splitties.bitflags.hasFlag
 import splitties.dimensions.dp
 import timber.log.Timber
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
 private lateinit var fcitx: FcitxConnection
 
 class FcitxInputMethodService : LifecycleInputMethodService() {
 
-
+    private val daemonClientName = "${javaClass.name}@${System.identityHashCode(this)}"
     private var jobs = Channel<Job>(capacity = Channel.UNLIMITED)
 
     private val cachedKeyEvents = LruCache<Int, KeyEvent>(78)
@@ -138,12 +140,12 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private var capabilityFlags = CapabilityFlags.DefaultFlags
 
-    private val selection = CursorTracker()
+    internal val selection = CursorTracker()
 
     val currentInputSelection: CursorRange
         get() = selection.latest
 
-    private val composing = CursorRange()
+    internal val composing = CursorRange()
     private var composingText = FormattedText.Empty
 
     private fun resetComposingState() {
@@ -177,9 +179,17 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         prefs.keyboard.floatingKeyboardHideOnFocusLoss,
         prefs.advanced.disableAnimation,
         prefs.advanced.ignoreSystemWindowInsets,
-        themePrefs.keyboardBlurRadius,
-        themePrefs.keyboardOpacity,
-        themePrefs.buttonOpacity,
+    )
+
+    private val recreateCandidatesViewPrefs: Array<ManagedPreference<*>> = arrayOf(
+        prefs.candidates.mode,
+        prefs.candidates.orientation,
+        prefs.candidates.windowMinWidth,
+        prefs.candidates.windowPadding,
+        prefs.candidates.fontSize,
+        prefs.candidates.windowRadius,
+        prefs.candidates.itemPaddingVertical,
+        prefs.candidates.itemPaddingHorizontal,
     )
 
     private fun replaceInputView(theme: Theme): InputView {
@@ -213,7 +223,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     @Keep
-    private val recreateCandidatesViewListener = ManagedPreferenceProvider.OnChangeListener {
+    private val recreateCandidatesViewListener = ManagedPreference.OnChangeListener<Any> { _, _ ->
         replaceCandidateView(ThemeManager.activeTheme)
     }
 
@@ -229,12 +239,31 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
      * subsequent operations can start if the prior operation is not finished (suspended),
      * [postFcitxJob] ensures that operations are executed sequentially.
      */
-    fun postFcitxJob(block: suspend FcitxAPI.() -> Unit): Job {
+    private fun postFcitxJobInternal(isComposeChar: Boolean, block: suspend FcitxAPI.() -> Unit): Job {
+        val releaseLearning = LearningFeature.wrapQueuedJob(isComposeChar)
+        val released = AtomicBoolean(false)
+        fun release() {
+            if (released.compareAndSet(false, true)) {
+                releaseLearning()
+            }
+        }
         val job = fcitx.lifecycleScope.launch(start = CoroutineStart.LAZY) {
+            release()
             fcitx.runOnReady(block)
         }
+        job.invokeOnCompletion { release() }
         jobs.trySend(job)
         return job
+    }
+
+    fun postFcitxJob(block: suspend FcitxAPI.() -> Unit): Job =
+        postFcitxJobInternal(isComposeChar = false, block = block)
+
+    fun postFcitxKeyJob(block: suspend FcitxAPI.() -> Unit): Job =
+        postFcitxJobInternal(isComposeChar = true, block = block)
+
+    internal fun notifyLearningOverlayRefresh() {
+        inputView?.refreshLearningOverlay()
     }
 
     override fun onCreate() {
@@ -242,7 +271,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         VoiceEngineRegistry.register(IflytekSpeechEngine())
         VoiceEngineRegistry.register(DoubaoSpeechEngine())
         VoiceEngineRegistry.register(IflytekStdSpeechEngine())
-        fcitx = FcitxDaemon.connect(javaClass.name)
+        fcitx = FcitxDaemon.connect(daemonClientName)
         lifecycleScope.launch {
             jobs.consumeEach { it.join() }
         }
@@ -255,8 +284,11 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         recreateInputViewPrefs.forEach {
             it.registerOnChangeListener(recreateInputViewListener)
         }
-        prefs.candidates.registerOnChangeListener(recreateCandidatesViewListener)
+        recreateCandidatesViewPrefs.forEach {
+            it.registerOnChangeListener(recreateCandidatesViewListener)
+        }
         ThemeManager.addOnChangedListener(onThemeChangeListener)
+        LearningFeature.onServiceCreated(this)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             postFcitxJob {
                 SubtypeManager.syncWith(enabledIme())
@@ -271,7 +303,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun handleFcitxEvent(event: FcitxEvent<*>) {
         when (event) {
             is FcitxEvent.CommitStringEvent -> {
-                commitText(event.data.text, event.data.cursor)
+                commitText(event.data.text, event.data.cursor, observeReplacement = true)
             }
             is FcitxEvent.KeyEvent -> event.data.let event@{
                 if (it.states.virtual) {
@@ -282,7 +314,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                         FcitxKeyMapping.FcitxKey_Left -> handleArrowKey(KeyEvent.KEYCODE_DPAD_LEFT)
                         FcitxKeyMapping.FcitxKey_Right -> handleArrowKey(KeyEvent.KEYCODE_DPAD_RIGHT)
                         else -> if (it.unicode > 0) {
-                            commitText(Character.toString(it.unicode))
+                            commitText(Character.toString(it.unicode), typedCharacter = true)
                         } else {
                             Timber.w("Unhandled Virtual KeyEvent: $it")
                         }
@@ -305,6 +337,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                                 )
                             )
                             return@event
+                        }
+                        if (keyEvent.action == KeyEvent.ACTION_DOWN) {
+                            LearningFeature.onKeyDownIntercept(this, keyEvent.keyCode, keyEvent, composing.isNotEmpty())
                         }
                         currentInputConnection?.sendKeyEvent(keyEvent)
                         if (KeyEvent.isModifierKey(keyEvent.keyCode)) {
@@ -330,12 +365,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                         if (it.up) {
                             sendUpKeyEvent(eventTime, keyCode, it.states.metaState)
                         } else {
+                            LearningFeature.onKeyDownIntercept(this, keyCode, null, composing.isNotEmpty())
                             sendDownKeyEvent(eventTime, keyCode, it.states.metaState)
                         }
                     } else {
                         // no matching keyCode, commit character once on key down
                         if (!it.up && it.unicode > 0) {
-                            commitText(Character.toString(it.unicode))
+                            commitText(Character.toString(it.unicode), typedCharacter = true)
                         } else {
                             Timber.w("Unhandled Fcitx KeyEvent: $it")
                         }
@@ -378,6 +414,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun handleDeleteSurrounding(before: Int, after: Int) {
         val ic = currentInputConnection ?: return
+        LearningFeature.onDeleteSurrounding(before, after)
         if (before > 0) {
             selection.predictOffset(-before)
         }
@@ -390,6 +427,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
 
     private fun handleBackspaceKey() {
         val lastSelection = selection.latest
+        LearningFeature.onBackspaceKey(this, lastSelection, composing.isNotEmpty())
         if (lastSelection.isNotEmpty()) {
             selection.predict(lastSelection.start)
         } else if (lastSelection.start > 0) {
@@ -420,6 +458,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private fun handleReturnKey() {
+        LearningFeature.onReturnKey(this)
         currentInputEditorInfo.run {
             if (inputType and InputType.TYPE_MASK_CLASS == InputType.TYPE_NULL ||
                 imeOptions.hasFlag(EditorInfo.IME_FLAG_NO_ENTER_ACTION)
@@ -472,8 +511,20 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
     }
 
-    fun commitText(text: String, cursor: Int = -1) {
-        val ic = currentInputConnection ?: return
+    fun commitText(
+        text: String,
+        cursor: Int = -1,
+        observeReplacement: Boolean = false,
+        recordInConversation: Boolean = false,
+        typedCharacter: Boolean = false,
+        pulseTwin: Boolean = false,
+    ): Boolean {
+        val ic = currentInputConnection ?: return false
+        val start = if (composing.isEmpty()) selection.latest.start else composing.start
+        val learningToken = LearningFeature.onBeforeCommitText(
+            this, start, text, observeReplacement, typedCharacter
+        )
+        var committed = false
         // when composing text equals commit content, finish composing text as-is
         if (composing.isNotEmpty() && composingText.toString() == text) {
             val c = if (cursor == -1) text.length else cursor
@@ -484,25 +535,28 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                     selection.predict(target)
                     ic.setSelection(target, target)
                 }
-                ic.finishComposingText()
+                committed = ic.finishComposingText()
             }
-            return
-        }
-        // committed text should replace composing (if any), replace selected range (if any),
-        // or simply prepend before cursor
-        val start = if (composing.isEmpty()) selection.latest.start else composing.start
-        resetComposingState()
-        if (cursor == -1) {
-            selection.predict(start + text.length)
-            ic.commitText(text, 1)
         } else {
-            val target = start + cursor
-            selection.predict(target)
-            ic.withBatchEdit {
-                commitText(text, 1)
-                setSelection(target, target)
+            // Commit replaces the composing or selected range, or inserts at the cursor.
+            resetComposingState()
+            if (cursor == -1) {
+                selection.predict(start + text.length)
+                committed = ic.commitText(text, 1)
+            } else {
+                val target = start + cursor
+                selection.predict(target)
+                ic.withBatchEdit {
+                    committed = commitText(text, 1)
+                    setSelection(target, target)
+                }
             }
         }
+        LearningFeature.onAfterCommitText(
+            this, learningToken, start, text, cursor, committed,
+            observeReplacement, recordInConversation, pulseTwin
+        )
+        return committed
     }
 
     fun updateComposingFromExternal(text: String) {
@@ -596,6 +650,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     fun deleteSelection() {
         val lastSelection = selection.latest
         if (lastSelection.isEmpty()) return
+        LearningFeature.onDeleteSelection(this, lastSelection, composing.isNotEmpty())
         selection.predict(lastSelection.start)
         currentInputConnection?.commitText("", 1)
     }
@@ -666,6 +721,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             super.onConfigurationChanged(newConfig)
         }
         lastKnownConfig = newConfig
+        LearningFeature.onConfigurationChanged(this)
     }
 
     override fun onWindowShown() {
@@ -792,8 +848,16 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (sym != null) {
             val states = KeyStates.fromKeyEvent(event)
             val up = event.action == KeyEvent.ACTION_UP
-            postFcitxJob {
-                sendKey(sym, states, event.scanCode, up, timestamp)
+            val isComposeKey = !up && event.keyCode in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z &&
+                !event.isCtrlPressed && !event.isAltPressed && !event.isMetaPressed
+            if (isComposeKey) {
+                postFcitxKeyJob {
+                    sendKey(sym, states, event.scanCode, up, timestamp)
+                }
+            } else {
+                postFcitxJob {
+                    sendKey(sym, states, event.scanCode, up, timestamp)
+                }
             }
             return true
         }
@@ -831,10 +895,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     private var firstBindInput = true
+    private var currentAppPackage: String = ""
 
     override fun onBindInput() {
         val uid = currentInputBinding.uid
         val pkgName = pkgNameCache.forUid(uid)
+        currentAppPackage = pkgName
+        LearningFeature.onBindApp(this, pkgName)
         Timber.d("onBindInput: uid=$uid pkg=$pkgName")
         postFcitxJob {
             // ensure InputContext has been created before focusing it
@@ -890,14 +957,23 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         // right cursor position, try to workaround this would simply introduce more bugs.
         selection.resetTo(attribute.initialSelStart, attribute.initialSelEnd)
         resetComposingState()
+        val attrPkg = attribute.packageName?.trim().orEmpty()
+        val resolvedPkgChanged = attrPkg.isNotEmpty() && attrPkg != currentAppPackage
+        if (resolvedPkgChanged) {
+            currentAppPackage = attrPkg
+        }
         val flags = CapabilityFlags.fromEditorInfo(attribute)
         capabilityFlags = flags
         // EditorInfo may change between onStartInput and onStartInputView
         inputDeviceMgr.notifyOnStartInput(attribute)
-        Timber.d("onStartInput: initialSel=${selection.current}, restarting=$restarting")
+        Timber.d("onStartInput: initialSel=${selection.current}, restarting=$restarting, pkg=$currentAppPackage")
         val isNullType = attribute.isTypeNull()
+        val uid = currentInputBinding?.uid ?: -1
         // wait until InputContext created/activated
         postFcitxJob {
+            if (resolvedPkgChanged && uid >= 0) {
+                activate(uid, attrPkg)
+            }
             if (restarting) {
                 // when input restarts in the same editor, focus out to clear previous state
                 focus(false)
@@ -912,18 +988,30 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 focus(true)
             }
         }
+        LearningFeature.onStartInput(this, attribute, flags, restarting, uid, resolvedPkgChanged)
     }
 
     override fun onStartInputView(info: EditorInfo, restarting: Boolean) {
         Timber.d("onStartInputView: restarting=$restarting")
         isHiding = false
+        val attrPkg = info.packageName?.trim().orEmpty()
+        val resolvedPkgChanged = attrPkg.isNotEmpty() && attrPkg != currentAppPackage
+        if (resolvedPkgChanged) {
+            currentAppPackage = attrPkg
+        }
+        val flags = CapabilityFlags.fromEditorInfo(info)
+        capabilityFlags = flags
+        val uid = currentInputBinding?.uid ?: -1
         postFcitxJob {
+            if (resolvedPkgChanged && uid >= 0) {
+                activate(uid, attrPkg)
+            }
+            setCapFlags(flags)
             focus(true)
         }
+        LearningFeature.onStartInputView(this, info, flags, restarting, uid, resolvedPkgChanged)
         if (inputDeviceMgr.evaluateOnStartInputView(info, this)) {
-            // because onStartInputView will always be called after onStartInput,
-            // editorInfo and capFlags should be up-to-date
-            inputView?.startInput(info, capabilityFlags, restarting)
+            inputView?.startInput(info, flags, restarting)
         } else {
             if (currentInputConnection?.monitorCursorAnchor() != true) {
                 if (!decorLocationUpdated) {
@@ -947,7 +1035,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     ) {
         // onUpdateSelection can left behind when user types quickly enough, eg. long press backspace
         cursorUpdateIndex += 1
-        Timber.d("onUpdateSelection: old=[$oldSelStart,$oldSelEnd] new=[$newSelStart,$newSelEnd] cand=[$candidatesStart,$candidatesEnd]")
+        if (BuildConfig.DEBUG) {
+            Timber.d("onUpdateSelection: old=[$oldSelStart,$oldSelEnd] new=[$newSelStart,$newSelEnd] cand=[$candidatesStart,$candidatesEnd]")
+        }
         handleCursorUpdate(
             newSelStart,
             newSelEnd,
@@ -956,6 +1046,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
             cursorUpdateIndex
         )
         inputView?.updateSelection(newSelStart, newSelEnd)
+        LearningFeature.onUpdateSelection(this, oldSelStart, oldSelEnd, newSelStart, newSelEnd)
     }
 
     private val contentSize = floatArrayOf(0f, 0f)
@@ -1038,6 +1129,7 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         if (newSelStart != newSelEnd) return
         // do reset if composing is empty && input panel is not empty
         if (composing.isEmpty()) {
+            LearningFeature.onCursorUpdate(this, newSelStart, newSelEnd)
             postFcitxJob {
                 if (!isEmpty()) {
                     Timber.d("handleCursorUpdate: reset")
@@ -1082,7 +1174,6 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     private fun updateComposingText(text: FormattedText) {
         val ic = currentInputConnection ?: return
         val lastSelection = selection.latest
-        ic.beginBatchEdit()
         if (composingText.spanEquals(text)) {
             // composing text content is up-to-date
             // update cursor only when it's not empty AND cursor position is valid
@@ -1090,13 +1181,21 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                 val p = text.cursor + composing.start
                 if (p != lastSelection.start) {
                     Timber.d("updateComposingText: set Android selection ($p, $p)")
+                    ic.beginBatchEdit()
                     ic.setSelection(p, p)
                     selection.predict(p)
+                    ic.endBatchEdit()
                 }
             }
-        } else {
+            composingText = text
+            return
+        }
+        ic.beginBatchEdit()
+        run {
             // composing text content changed
-            Timber.d("updateComposingText: '$text' lastSelection=$lastSelection")
+            if (BuildConfig.DEBUG) {
+                Timber.d("updateComposingText: '$text' lastSelection=$lastSelection")
+            }
             if (text.isEmpty()) {
                 if (composing.isEmpty()) {
                     // do not reset saved selection range when incoming composing
@@ -1125,7 +1224,9 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
                     ic.setSelection(p, p)
                 }
             }
-            Timber.d("updateComposingText: composing=$composing")
+            if (BuildConfig.DEBUG) {
+                Timber.d("updateComposingText: composing=$composing")
+            }
         }
         composingText = text
         ic.endBatchEdit()
@@ -1222,11 +1323,13 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         }
         hideStatusIcon()
         showingDialog?.dismiss()
+        LearningFeature.onWindowHidden(this)
     }
 
     override fun onFinishInput() {
         Timber.d("onFinishInput")
         cancelVoiceInputOnPanelHidden()
+        LearningFeature.onFinishInput(this)
         postFcitxJob {
             focus(false)
         }
@@ -1246,14 +1349,17 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
     }
 
     override fun onDestroy() {
+        LearningFeature.onServiceDestroyed(this)
         ThemeManager.removeOnChangedListener(onThemeChangeListener)
         recreateInputViewPrefs.forEach {
             it.unregisterOnChangeListener(recreateInputViewListener)
         }
-        prefs.candidates.unregisterOnChangeListener(recreateCandidatesViewListener)
+        recreateCandidatesViewPrefs.forEach {
+            it.unregisterOnChangeListener(recreateCandidatesViewListener)
+        }
         super.onDestroy()
         // Fcitx might be used in super.onDestroy()
-        FcitxDaemon.disconnect(javaClass.name)
+        FcitxDaemon.disconnect(daemonClientName)
     }
 
     private var showingDialog: Dialog? = null

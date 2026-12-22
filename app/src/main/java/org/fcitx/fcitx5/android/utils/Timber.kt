@@ -16,6 +16,8 @@ class VerboseTree : Timber.DebugTree() {
 }
 
 class ConciseTree : Timber.Tree() {
+    override fun isLoggable(tag: String?, priority: Int): Boolean = priority >= Log.INFO
+
     // "tag" is only available when calling with Timber.tag().log(), which we didn't
     override fun log(priority: Int, tag: String?, message: String, t: Throwable?) {
         if (priority < Log.INFO) return
@@ -23,9 +25,15 @@ class ConciseTree : Timber.Tree() {
     }
 }
 
+@Volatile
+var isVerboseLogging: Boolean = BuildConfig.DEBUG
+    private set
+
 fun Timber.Forest.setupForest(verbose: Boolean) {
     if (treeCount > 0) {
         uprootAll()
     }
-    plant(if (BuildConfig.DEBUG || verbose) VerboseTree() else ConciseTree())
+    val effectiveVerbose = BuildConfig.DEBUG || verbose
+    isVerboseLogging = effectiveVerbose
+    plant(if (effectiveVerbose) VerboseTree() else ConciseTree())
 }
