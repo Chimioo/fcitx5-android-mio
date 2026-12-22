@@ -11,6 +11,7 @@ android {
         @Suppress("UnstableApiUsage")
         externalNativeBuild {
             cmake {
+                arguments("-DMIO_ENABLE_SMART_LEARNING=ON")
                 targets(
                     // dummy "cmake" target
                     "cmake",

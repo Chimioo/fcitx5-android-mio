@@ -31,6 +31,15 @@ add_library(PkgConfig::ZSTD ALIAS zstd::libzstd_static)
 
 set(LIBIME_INSTALL_PKGDATADIR table)
 option(ENABLE_TEST "" OFF)
+option(MIO_ENABLE_SMART_LEARNING "Enable SmartQwerty and Smart Learning" ON)
 add_subdirectory(libime)
+if(MIO_ENABLE_SMART_LEARNING AND DEFINED MIO_SEMANTIC_DIM)
+    if(NOT MIO_SEMANTIC_DIM MATCHES "^(24|64|128)$")
+        message(FATAL_ERROR "Unsupported semantic vector width")
+    endif()
+    set_property(SOURCE libime/src/libime/pinyin/pinyinusertwin.cpp
+        TARGET_DIRECTORY IMEPinyin APPEND PROPERTY COMPILE_DEFINITIONS
+        "MIO_SEMANTIC_DIM=${MIO_SEMANTIC_DIM}")
+endif()
 # kenlm/util/exception.hh uses __FILE__ macro
 target_compile_options(kenlm PRIVATE "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}/libime/src/libime/core/kenlm=.")

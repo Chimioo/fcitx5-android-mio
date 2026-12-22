@@ -183,6 +183,11 @@
         </provider>
 
         <!-- remove unneeded components from com.canhub.cropper -->
+        <activity
+            android:name=".ui.main.learning.LearningDashboardActivity"
+            android:exported="false"
+            android:label="@string/learning_dashboard" />
+
         <!--suppress DeprecatedClassUsageInspection -->
         <activity
             android:name="com.canhub.cropper.CropImageActivity"

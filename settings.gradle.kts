@@ -18,8 +18,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "fcitx5-android"
 
+includeBuild("learning-ui")
 includeBuild("settings-ui")
 
+include(":learning-core")
 include(":lib:common")
 include(":lib:fcitx5")
 include(":lib:fcitx5-lua")

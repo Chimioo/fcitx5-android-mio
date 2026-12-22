@@ -1,0 +1,78 @@
+// SPDX-License-Identifier: LGPL-2.1-or-later
+package org.fcitx.fcitx5.android
+
+import org.fcitx.fcitx5.android.core.LearningSession
+import org.fcitx.fcitx5.android.input.candidates.rerank.ConversationContextBuffer
+import org.fcitx.fcitx5.android.input.candidates.rerank.EditorEditTracker
+import org.junit.Assert.*
+import org.junit.Test
+
+class LearningRegressionTest {
+    @Test
+    fun staleEditorWorkCannotFollowFocusOrClear() {
+        val session = LearningSession("app.a")
+        assertTrue(session.matches("app.a", false))
+        assertFalse(session.matches("app.b", false))
+        assertFalse(session.matches("app.a", true))
+        LearningSession.invalidate()
+        assertFalse(session.matches("app.a", false))
+        assertTrue(LearningSession("app.a").matches("app.a", false))
+    }
+
+    private fun beginRetype() = EditorEditTracker().apply {
+        observe("ios", "", 3, 3)
+        for (pos in 3 downTo 1) onBackspace(pos, pos, 1000L - pos)
+        assertNull(onCommit(0, "i", 1100))
+        observe("i", "", 1, 1)
+        assertNull(onCommit(1, "O", 1200))
+    }
+
+    @Test
+    fun characterCommitsProduceOneCompleteCorrection() {
+        val tracker = beginRetype()
+        tracker.observe("iO", "", 2, 2)
+        assertEquals("ios" to "iOS", tracker.onCommit(2, "S", 1300))
+        assertNull(tracker.onCommit(3, "S", 1400))
+    }
+
+    @Test
+    fun interruptedCorrectionsAreDiscarded() {
+        assertNull(beginRetype().onCommit(2, "S", 7000))
+        assertNull(beginRetype().onCommit(1, "S", 1300))
+        assertNull(beginRetype().onCommit(2, "X", 1300))
+        assertNull(beginRetype().apply { clear() }.onCommit(2, "S", 1300))
+        assertNull(beginRetype().apply { observe("xx", "", 2, 2) }.onCommit(2, "S", 1300))
+    }
+
+    @Test
+    fun longDocumentSlidingWindowPreservesRapidBackspaceReplacement() {
+        // Simulates a 600-char document where getTextBeforeCursor(512, 0) shifts left on backspace
+        val fullDoc = "甲".repeat(598) + "世界"
+        val tracker = EditorEditTracker()
+        tracker.observe(fullDoc.substring(88, 600), "", 600, 600)
+        // Rapidly backspace both chars of "世界" before editor sends intermediate observe
+        tracker.onBackspace(600, 600, 1000L)
+        tracker.onBackspace(599, 599, 1010L)
+        // Delayed Android onUpdateSelection arrives for intermediate cursor 599 with shifted 512-char window
+        tracker.observe(fullDoc.substring(87, 599), "", 599, 599)
+        // Final commit replaces "世界" with "视界"
+        assertEquals("世界" to "视界", tracker.onCommit(598, "视界", 1200L))
+    }
+
+    @Test
+    fun conversationBufferPartialSuffixUndoPreservesRemainingText() {
+        ConversationContextBuffer.clearAll()
+        val now = 1_000_000L
+        ConversationContextBuffer.appendCommit("com.test.chat", "苹果手机", isSensitive = false, nowMs = now)
+        // Deleting only the trailing character trims suffix without erasing the whole phrase
+        ConversationContextBuffer.undoLatestCommit("com.test.chat", "机", nowMs = now + 100L)
+        val remaining = ConversationContextBuffer.getSoftPriorContext(
+            appId = "com.test.chat",
+            currentSurrText = "",
+            isSensitive = false,
+            nowMs = now + 200L,
+        )
+        assertEquals("苹果手", remaining)
+        ConversationContextBuffer.clearAll()
+    }
+}

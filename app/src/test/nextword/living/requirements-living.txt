@@ -1,0 +1,4 @@
+# Minimal dependencies for Mio Living v2 offline analysis & evaluation
+# Install PyTorch for your platform (CPU or CUDA/MPS): https://pytorch.org/get-started/locally/
+torch>=2.2.0
+numpy>=1.26.0

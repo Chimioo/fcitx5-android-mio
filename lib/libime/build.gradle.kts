@@ -4,6 +4,9 @@ plugins {
     id("org.fcitx.fcitx5.android.fcitx-headers")
 }
 
+val semanticDim = providers.gradleProperty("mioSemanticDim").orElse("128").get()
+require(semanticDim in setOf("24", "64", "128")) { "mioSemanticDim must be 24, 64 or 128" }
+
 android {
     namespace = "org.fcitx.fcitx5.android.lib.libime"
 
@@ -11,6 +14,10 @@ android {
         @Suppress("UnstableApiUsage")
         externalNativeBuild {
             cmake {
+                arguments(
+                    "-DMIO_ENABLE_SMART_LEARNING=ON",
+                    "-DMIO_SEMANTIC_DIM=$semanticDim"
+                )
                 targets(
                     // dummy "cmake" target
                     "cmake",

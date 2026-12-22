@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="living_peer">交流對象</string>
+    <string name="living_peer_hint">本次輸入使用的 Living 檔案</string>
+    <string name="living_peer_default">預設</string>
+    <string name="living_peer_number">對象 %1$d</string>
+    <string name="living_peer_clear">清除此應用程式中對象 %1$d 的檔案</string>
+    <string name="living_peer_confirm">確認刪除學習記錄</string>
+    <string name="living_peer_unavailable">請先完成組詞，並在拼音中啟用 Living 學習</string>
+</resources>

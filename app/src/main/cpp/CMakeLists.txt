@@ -26,7 +26,7 @@ find_package(fcitx5-chinese-addons REQUIRED CONFIG)
 
 include("${FCITX_INSTALL_CMAKECONFIG_DIR}/Fcitx5Utils/Fcitx5CompilerSettings.cmake")
 
-option(MIO_ENABLE_SMART_LEARNING "Enable SmartQwerty and Smart Learning" OFF)
+option(MIO_ENABLE_SMART_LEARNING "Enable SmartQwerty and Smart Learning" ON)
 
 add_subdirectory(po)
 add_subdirectory(androidfrontend)
