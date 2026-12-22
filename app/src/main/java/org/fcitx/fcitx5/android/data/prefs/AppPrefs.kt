@@ -534,6 +534,7 @@ class AppPrefs(internal val sharedPreferences: SharedPreferences) {
     }
 
     private val providers = mutableListOf<ManagedPreferenceProvider>()
+    private val syncableExternalCategories = mutableListOf<ManagedPreferenceCategory>()
 
     fun <T : ManagedPreferenceProvider> registerProvider(
         providerF: (SharedPreferences) -> T
@@ -541,6 +542,15 @@ class AppPrefs(internal val sharedPreferences: SharedPreferences) {
         val provider = providerF(sharedPreferences)
         providers.add(provider)
         return provider
+    }
+
+    internal fun registerExternalCategory(category: ManagedPreferenceCategory) {
+        if (category !in providers) {
+            providers.add(category)
+        }
+        if (category !in syncableExternalCategories) {
+            syncableExternalCategories.add(category)
+        }
     }
 
     private fun <T : ManagedPreferenceProvider> T.register() = this.apply {
@@ -588,7 +598,7 @@ class AppPrefs(internal val sharedPreferences: SharedPreferences) {
                 clipboard,
                 commonPhrase,
                 voice
-            ).forEach { category ->
+            ).plus(syncableExternalCategories).forEach { category ->
                 category.managedPreferences.forEach {
                     it.value.putValueTo(this@edit)
                 }
