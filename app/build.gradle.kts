@@ -79,6 +79,7 @@ abstract class MergeFlavorDataDescriptorTask : org.gradle.api.DefaultTask() {
     @get:org.gradle.api.tasks.InputFile
     abstract val baseDescriptor: org.gradle.api.file.RegularFileProperty
 
+    @get:org.gradle.api.tasks.Optional
     @get:org.gradle.api.tasks.InputDirectory
     abstract val extraAssetsDir: org.gradle.api.file.DirectoryProperty
 

@@ -39,7 +39,13 @@ object LearningPrefs {
         )
     }
 
+    @Volatile
     private var cached: Category? = null
 
-    fun get(): Category = cached ?: Category().also { cached = it }
+    fun get(): Category = cached ?: synchronized(this) {
+        cached ?: Category().also {
+            AppPrefs.getInstance().registerExternalCategory(it)
+            cached = it
+        }
+    }
 }
