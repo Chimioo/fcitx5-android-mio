@@ -343,11 +343,13 @@ object LearningRuntime {
         // Dashboard-initiated actions are global user actions, not editor-scoped passive hooks.
         when (action) {
             "clear_all_learning", "clear_app", "clear_ephemeral", "forget_word",
-            "reset_twin", "set_app_isolated", "set_app_peer", "merge_app", "set_learning_switch" ->
+            "reset_twin", "set_app_isolated", "set_prediction_isolated", "set_app_peer",
+            "merge_app", "set_learning_switch" ->
                 LearningSession.invalidate()
         }
         when (action) {
-            "set_habit_option", "set_app_isolated", "set_app_peer", "merge_app", "forget_opener",
+            "set_habit_option", "set_app_isolated", "set_prediction_isolated",
+            "set_app_peer", "merge_app", "forget_opener",
             "set_learning_switch" -> clearInputFeedback()
             "forget_habit", "clear_habits", "clear_all_learning", "forget_word", "clear_app" -> {
                 clearInputFeedback()

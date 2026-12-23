@@ -7,6 +7,7 @@
 #include <iostream>
 #include <map>
 #include <sstream>
+#include <libime/pinyin/pinyinencoder.h>
 #include <libime/core/userlanguagemodel.h>
 #include <libime/pinyin/pinyinime.h>
 #include <libime/pinyin/pinyinliving.h>
@@ -39,9 +40,22 @@ static void logTop(std::ostream &out, const List &rows) {
     }
 }
 
+static void logZero(std::ostream &out, const List &rows) {
+    for (size_t j = 0; j < 3; ++j) {
+        out << '\t';
+        if (j < rows.size()) {
+            if (std::get<2>(rows[j]) == Source::Dictionary) out << '+';
+            out << std::get<0>(rows[j]);
+        }
+    }
+}
+
 int main(int argc, char **argv) {
-    if (argc != 4) {
-        std::cerr << "continuation home.tsv dev|test output.tsv\n";
+    const bool split = argc == 5 && std::string_view(argv[4]) == "--split";
+    const bool warm = argc == 5 && std::string_view(argv[4]) == "--warm-zero";
+    const bool zero = split || warm || (argc == 5 && std::string_view(argv[4]) == "--zero");
+    if (argc != 4 && !zero) {
+        std::cerr << "continuation home.tsv dev|test output.tsv [--zero|--warm-zero|--split]\n";
         return 1;
     }
     List check;
@@ -58,13 +72,13 @@ int main(int argc, char **argv) {
     std::ifstream input(argv[1]);
     std::ofstream out(argv[3]);
     if (!input || !out) return 2;
-    std::map<std::string, std::vector<Clause>> users;
+    std::map<std::string, std::vector<Clause>> users, training;
     std::string line, name, phase, token;
     while (std::getline(input, line)) {
         std::istringstream in(line);
         if (!(in >> name >> phase)) return 3;
-        if (phase != argv[2]) continue;
-        auto &clause = users[name].emplace_back();
+        if (phase != argv[2] && !(warm && phase == "fit")) continue;
+        auto &clause = (phase == argv[2] ? users : training)[name].emplace_back();
         while (in >> token) {
             auto split = token.find(':');
             if (split == std::string::npos) return 4;
@@ -90,6 +104,20 @@ int main(int argc, char **argv) {
         habits.setOption("livingModel", true);
         auto &living = profile.living();
         if (!living.loadModelSync("app/src/learning/assets/usr/share/libime/mio_living.bin")) return 6;
+        if (warm) {
+            if (training[speaker].empty()) return 8;
+            for (const auto &clause : training[speaker]) {
+                habits.breakSequence();
+                std::vector<std::string> prior;
+                for (const auto &[w, py] : clause) {
+                    habits.commit(history(profile, prior), preceding(prior), w, py, {}, {});
+                    living.observeCommit(profile.livingContext(), prior, w, py);
+                    prior.push_back(w);
+                }
+                living.finishClause(profile.livingContext());
+            }
+            living.endSession();
+        }
         int cid = 0;
         for (auto &clause : clauses) {
             ++cid;
@@ -97,6 +125,28 @@ int main(int argc, char **argv) {
             std::vector<std::string> prior;
             auto state = ime.model()->beginState();
             for (const auto &[w, py] : clause) {
+                // A separate stress test for dictionary completions. Never
+                // commit the artificial split or train on its predictions.
+                if (split && w.size() == 6 && py.find('\'') != std::string::npos) {
+                    const auto first = w.substr(0, 3);
+                    State partial;
+                    WordNode node(first, ime.model()->index(first));
+                    ime.model()->LanguageModel::score(state, node, partial);
+                    auto context = prior;
+                    context.push_back(first);
+                    if (context.size() > 5) context.erase(context.begin(), context.end() - 5);
+                    std::vector<char> encoded;
+                    try {
+                        encoded = PinyinEncoder::encodeFullPinyin(py.substr(0, py.find('\'')));
+                    } catch (const std::invalid_argument &) {}
+                    if (!encoded.empty()) {
+                        auto suffixes = pred.predictWithScore(partial, context,
+                            std::string(encoded.begin(), encoded.end()), 49);
+                        out << speaker << '\t' << cid << '\t' << prior.size();
+                        logZero(out, suffixes);
+                        out << '\t' << w.substr(3) << '\n';
+                    }
+                }
                 habits.commit(history(profile, prior), preceding(prior), w, py, {}, {});
                 living.observeCommit(profile.livingContext(), prior, w, py);
                 prior.push_back(w);
@@ -105,13 +155,39 @@ int main(int argc, char **argv) {
                 ime.model()->LanguageModel::score(state, node, next);
                 state = next;
                 std::vector<std::string> recent(prior.end() - std::min<size_t>(5, prior.size()), prior.end());
-                auto list = pred.predictWithScore(state, recent, {}, 49);
+                if (split || (zero && prior.size() == clause.size())) continue;
+                std::vector<char> code;
+                if (zero && !py.empty()) {
+                    try {
+                        code = PinyinEncoder::encodeFullPinyin(py);
+                    } catch (const std::invalid_argument &) {
+                        // An unmapped syllable has no dictionary suffixes.
+                    }
+                }
+                const auto start = std::chrono::steady_clock::now();
+                auto list = pred.predictWithScore(state, recent,
+                    std::string(code.begin(), code.end()), 49);
+                if (zero) {
+                    out << speaker << '\t' << cid << '\t' << prior.size();
+                    logZero(out, list);
+                }
                 PinyinHabitMemory::Exposure e;
                 e.context = history(profile, recent);
                 e.generation = habits.generation();
                 e.predict = true;
                 e.personal = habits.complete(e.context, preceding(recent), {});
-                PinyinPrediction::blendHabitsScored(list, e, 49);
+                PinyinPrediction::blendHabitsScored(list, e, 49, true);
+                if (zero) {
+                    const auto elapsed = std::chrono::steady_clock::now() - start;
+                    logZero(out, list);
+                    const auto neural = living.predictNext(profile.livingContext(), recent, {}, 3);
+                    for (size_t i = 0; i < 3; ++i)
+                        out << '\t' << (i < neural.size() ? neural[i].word : "");
+                    out << '\t' << clause[prior.size()].first << '\t'
+                        << std::chrono::duration_cast<std::chrono::microseconds>(elapsed).count()
+                        << '\t' << w << '\n';
+                    continue;
+                }
                 out << speaker << '\t' << cid << '\t' << w << '\t' << py;
                 logTop(out, list);
                 const auto t0 = std::chrono::steady_clock::now();

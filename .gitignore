@@ -64,17 +64,24 @@ captures/
 # IntelliJ
 #*.iml
 
-# Keystore files
-# Uncomment the following lines if you do not want to check your keystore files in.
-#*.jks
-#*.keystore
+# Local signing and service credentials
+*.jks
+*.keystore
+*.p12
+*.pfx
+key.properties
+keystore.properties
+signing.properties
+.env
+.env.*
+!.env.example
 
 # External native build folder generated in Android Studio 2.2 and later
 .externalNativeBuild
 .cxx/
 
 # Google Services (e.g. APIs or Firebase)
-# google-services.json
+google-services.json
 
 # Freeline
 freeline.py
@@ -106,5 +113,13 @@ lint/tmp/
 
 #Chimioo Nya
 .chimioo/
-/app/release/mapping.txt
-/app/release/native-debug-symbols.zip
+/app/release/
+
+# Local learning artifacts
+/Mio-NextWord*.zip
+*.safetensors
+*.pt
+*.pth
+*.gguf
+__pycache__/
+.ruff_cache/

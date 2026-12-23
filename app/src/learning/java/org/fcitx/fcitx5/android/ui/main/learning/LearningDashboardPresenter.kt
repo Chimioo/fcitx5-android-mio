@@ -67,6 +67,10 @@ class LearningDashboardPresenter(
             )
         }
 
+        override fun onSetPredictionIsolated(appId: String, isolated: Boolean) {
+            runAction("set_prediction_isolated", appId, if (isolated) "1" else "0")
+        }
+
         override fun onSetAppPeer(appId: String, enabled: Boolean) {
             runAction("set_app_peer", appId, if (enabled) "1" else "0")
         }
@@ -79,7 +83,7 @@ class LearningDashboardPresenter(
         }
 
         override fun onClearApp(appId: String) {
-            runAction("clear_app", appId, successMessage = "已清空此应用的学习记录")
+            runAction("clear_app", appId, successMessage = "已清空此应用的独立记录，共享记录已保留")
         }
 
         override fun onForgetWord(word: String, pinyin: String) {

@@ -18,7 +18,8 @@ bool isContentWord(std::string_view w) {
 } // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 1;
+    const bool frozen = argc == 5 && std::string_view(argv[4]) == "--frozen";
+    if (argc != 4 && !frozen) return 1;
     libime::PinyinLivingModel model;
     const char *modelPath = std::getenv("MIO_LIVING_MODEL");
     if (!modelPath || !*modelPath) modelPath = "app/src/learning/assets/usr/share/libime/mio_living.bin";
@@ -73,14 +74,15 @@ int main(int argc, char **argv) {
                     << rank << '\t' << echoTop3 << '\t'
                     << word << '\n';
             }
-            model.observeCommit(scope, prior, word, token.substr(sep + 1));
+            // Preserve the same full clause prefix for the frozen control.
+            if (!frozen) model.observeCommit(scope, prior, word, token.substr(sep + 1));
             if (isContentWord(word)) {
                 recent.push_back(word);
                 if (recent.size() > 12) recent.pop_front();
             }
             prior.push_back(std::move(word));
         }
-        model.finishClause(scope);
+        if (!frozen) model.finishClause(scope);
     }
     return out.flush() && out.tellp() > 0 ? 0 : 6;
 }

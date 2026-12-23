@@ -84,6 +84,7 @@ interface LearningDashboardCallbacks {
     fun onToggleConversationContext(enabled: Boolean)
     fun onToggleLearningSwitch(key: String, enabled: Boolean)
     fun onSetAppIsolated(appId: String, isolated: Boolean)
+    fun onSetPredictionIsolated(appId: String, isolated: Boolean)
     fun onSetAppPeer(appId: String, enabled: Boolean)
     fun onMergeApp(sourceAppId: String, targetAppId: String)
     fun onClearApp(appId: String)
@@ -324,6 +325,7 @@ fun LearningDashboardScreen(
             hasMergeTargets = hasMergeTargets,
             onDismiss = { inspectAppId = null },
             onSetAppIsolated = { iso -> callbacks.onSetAppIsolated(activeInspectApp.appId, iso) },
+            onSetPredictionIsolated = { callbacks.onSetPredictionIsolated(activeInspectApp.appId, it) },
             onSetAppPeer = { callbacks.onSetAppPeer(activeInspectApp.appId, it) },
             onRequestMerge = {
                 val src = activeInspectApp.appId
@@ -1108,6 +1110,7 @@ private fun MemoryAndAppsSection(
                                     val appName = LearningLabels.appLabel(app.appId, appLabels)
                                     val modeText = when {
                                         app.mergedTarget.isNotEmpty() -> "已合并至 ${LearningLabels.appLabel(app.mergedTarget, appLabels)}"
+                                        app.isolated && !app.predictionIsolated -> "独立词频 · 共享预测"
                                         app.isolated && app.peer -> "独立学习 · 跨应用参考"
                                         app.isolated -> "独立学习"
                                         else -> "共享学习"
@@ -1451,6 +1454,7 @@ private fun AppDetailBottomSheet(
     hasMergeTargets: Boolean,
     onDismiss: () -> Unit,
     onSetAppIsolated: (Boolean) -> Unit,
+    onSetPredictionIsolated: (Boolean) -> Unit,
     onSetAppPeer: (Boolean) -> Unit,
     onRequestMerge: () -> Unit,
     onUnmerge: () -> Unit,
@@ -1496,7 +1500,7 @@ private fun AppDetailBottomSheet(
                         color = colors.onSurface,
                     )
                     Text(
-                        text = "单独记录词频、选词偏好和退格纠错。关闭后保留独立记录，改用共享记录。词典和触控校准始终共享。",
+                        text = "单独记录词频、选词偏好和退格纠错。手动开启时也会打开独立预测。关闭后保留独立记录，改用共享记录。",
                         fontSize = 11.5.sp,
                         color = colors.onSurfaceVariantSummary,
                     )
@@ -1508,6 +1512,12 @@ private fun AppDetailBottomSheet(
             }
 
             if (profile.isolated && profile.mergedTarget.isEmpty()) {
+                SwitchPreference(
+                    checked = profile.predictionIsolated,
+                    onCheckedChange = onSetPredictionIsolated,
+                    title = "独立预测",
+                    summary = "默认跨应用学习联想和补全。开启后使用本应用的预测记录，原有记录不会合并。指定的交流对象始终单独学习。",
+                )
                 SwitchPreference(
                     checked = profile.peer,
                     onCheckedChange = onSetAppPeer,
@@ -1576,7 +1586,7 @@ private fun AppDetailBottomSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "清空此应用的学习记录",
+                        text = "清空此应用的独立记录",
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Medium,
                         color = colors.error,

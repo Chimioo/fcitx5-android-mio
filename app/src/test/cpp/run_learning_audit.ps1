@@ -170,15 +170,28 @@ try {
             $continuation = Join-Path $folder.FullName "continuation-$SemanticDim.exe"
             & $compiler @evalFlags 'app/src/test/cpp/living_continuation_eval.cpp' @imeObjs $utilLib $kenlmLib "-L$Toolchain/../lib" -lzstd -lpsapi -o $continuation
             if ($LASTEXITCODE) { throw 'Failed to build continuation replay' }
+            $novel = Join-Path $folder.FullName "novel-$SemanticDim.exe"
+            & $compiler @evalFlags 'app/src/test/cpp/living_novel_eval.cpp' "$objDir/pinyin_pinyinliving.o" -o $novel
+            if ($LASTEXITCODE) { throw 'Failed to build Living replay' }
             $unit = Join-Path $folder.FullName "living-test-$SemanticDim.exe"
             & $compiler @evalFlags -UNDEBUG 'app/src/test/nextword/living/test_prod_living.cpp' `
                 "$objDir/pinyin_pinyinliving.o" -o $unit
             if ($LASTEXITCODE) { throw 'Failed to build Living regressions' }
             & $unit
             if ($LASTEXITCODE) { throw 'Living regression failed' }
+            $scopeTest = Join-Path $folder.FullName "living-scope-$SemanticDim.exe"
+            $addon = 'lib/fcitx5-chinese-addons/src/main/cpp/fcitx5-chinese-addons/im/pinyin'
+            & $compiler @evalFlags "-I$addon" 'app/src/test/cpp/living_scope_test.cpp' @imeObjs $utilLib $kenlmLib "-L$Toolchain/../lib" -lzstd -lpsapi -o $scopeTest
+            if ($LASTEXITCODE) { throw 'Failed to build Living scope test' }
+            & $scopeTest
+            if ($LASTEXITCODE) { throw 'Living scope regression failed' }
+            $probe = Join-Path $folder.FullName "living-context-$SemanticDim.exe"
+            & $compiler @evalFlags 'app/src/test/cpp/living_long_context.cpp' "$objDir/pinyin_pinyinliving.o" -o $probe
+            if ($LASTEXITCODE) { throw 'Failed to build Living context probe' }
             Write-Host "Run $evalExe home.tsv dev|test off|on|peer output.tsv"
             Write-Host "Run $intent home.tsv dev|test output.tsv [short]"
-            Write-Host "Run $continuation home.tsv dev|test output.tsv"
+            Write-Host "Run $continuation home.tsv dev|test output.tsv [--zero|--split]"
+            Write-Host "Run $novel home.tsv dev|test output.tsv [--frozen]"
             exit 0
         }
         $evalExe = Join-Path $folder.FullName "rerank-eval-$SemanticDim.exe"
