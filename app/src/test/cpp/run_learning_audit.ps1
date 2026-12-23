@@ -185,6 +185,11 @@ try {
             if ($LASTEXITCODE) { throw 'Failed to build Living scope test' }
             & $scopeTest
             if ($LASTEXITCODE) { throw 'Living scope regression failed' }
+            $upgradeTest = Join-Path $folder.FullName "prediction-upgrade-$SemanticDim.exe"
+            & $compiler @evalFlags -UNDEBUG 'app/src/test/cpp/pinyin_prediction_upgrade_test.cpp' @imeObjs $utilLib $kenlmLib "-L$Toolchain/../lib" -lzstd -lpsapi -o $upgradeTest
+            if ($LASTEXITCODE) { throw 'Failed to build prediction upgrade test' }
+            & $upgradeTest
+            if ($LASTEXITCODE) { throw 'Prediction upgrade regression failed' }
             $probe = Join-Path $folder.FullName "living-context-$SemanticDim.exe"
             & $compiler @evalFlags 'app/src/test/cpp/living_long_context.cpp' "$objDir/pinyin_pinyinliving.o" -o $probe
             if ($LASTEXITCODE) { throw 'Failed to build Living context probe' }

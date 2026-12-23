@@ -4,6 +4,7 @@ package org.fcitx.fcitx5.android
 import org.fcitx.fcitx5.android.core.LearningSession
 import org.fcitx.fcitx5.android.input.candidates.rerank.ConversationContextBuffer
 import org.fcitx.fcitx5.android.input.candidates.rerank.EditorEditTracker
+import org.fcitx.fcitx5.android.input.candidates.rerank.InContextCopyBooster
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -74,5 +75,61 @@ class LearningRegressionTest {
         )
         assertEquals("苹果手", remaining)
         ConversationContextBuffer.clearAll()
+    }
+
+    @Test
+    fun inContextCopyBoosterBlocksImmediateAndSuffixEchoesButKeepsLegalReduplication() {
+        InContextCopyBooster.clearClipboard()
+        // Direct immediate-tail echo helper checks
+        assertTrue(InContextCopyBooster.isImmediateTailEcho("今天没问题", "问题"))
+        assertTrue(InContextCopyBooster.isImmediateTailEcho("今天没问题", "没问题"))
+        assertTrue(InContextCopyBooster.isImmediateTailEcho("启动项目", "项目"))
+        assertTrue(InContextCopyBooster.isImmediateTailEcho("考虑考虑", "考虑"))
+        // Legal ABAB Chinese reduplication is allowed once, blocked on triple stutter
+        assertFalse(InContextCopyBooster.isImmediateTailEcho("先考虑", "考虑"))
+        assertFalse(InContextCopyBooster.isImmediateTailEcho("你先休息", "休息"))
+
+        // End-to-end computeCopyBoosts: suffix/exact echoes after trailing punctuation get 0 boost,
+        // while a distinct entity from clipboard/editor still receives copy boost.
+        val texts = listOf("问题", "没问题", "量子芯片", "考虑")
+        val boosts = InContextCopyBooster.computeCopyBoosts(
+            texts = texts,
+            competingIndices = intArrayOf(0, 1, 2, 3),
+            editorContext = "刚才讨论量子芯片，没问题。",
+            softPriorContext = "",
+            isPredict = false,
+            isSensitive = false,
+            clipboardOverride = "量子芯片 没问题 问题 考虑",
+            nowMs = 1_000_000L,
+        )
+        assertEquals(0f, boosts[0], 1e-6f) // "问题" suffix-overlap echo of "没问题。"
+        assertEquals(0f, boosts[1], 1e-6f) // "没问题" exact echo of "没问题。"
+        assertTrue(boosts[2] > 0f)         // "量子芯片" earlier entity in editor/clipboard still boosts
+
+        // Legal ABAB reduplication ("先考虑" -> "考虑") is not blocked as an echo
+        val redupBoosts = InContextCopyBooster.computeCopyBoosts(
+            texts = listOf("考虑"),
+            competingIndices = intArrayOf(0),
+            editorContext = "这件事先考虑",
+            softPriorContext = "",
+            isPredict = false,
+            isSensitive = false,
+            clipboardOverride = "考虑",
+            nowMs = 1_000_000L,
+        )
+        assertTrue(redupBoosts[0] > 0f)
+
+        // Triple stutter ("先考虑考虑" -> "考虑") IS blocked
+        val tripleBoosts = InContextCopyBooster.computeCopyBoosts(
+            texts = listOf("考虑"),
+            competingIndices = intArrayOf(0),
+            editorContext = "这件事先考虑考虑",
+            softPriorContext = "",
+            isPredict = false,
+            isSensitive = false,
+            clipboardOverride = "考虑",
+            nowMs = 1_000_000L,
+        )
+        assertEquals(0f, tripleBoosts[0], 1e-6f)
     }
 }
