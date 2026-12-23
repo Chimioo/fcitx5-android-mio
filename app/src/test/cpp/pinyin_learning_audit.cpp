@@ -64,7 +64,7 @@ int auditIsolation() {
     check(isolated.semanticVocabSize() == 0, "orphaned semantic node");
 
     Twin shared;
-    for (int i = 0; i < 4; ++i) train(shared, "org.source", false);
+    for (int i = 0; i < 6; ++i) train(shared, "org.source", false);
     probe(shared, "shared-to-isolated");
     Twin sharedReload;
     roundTrip(shared, sharedReload);
@@ -73,7 +73,7 @@ int auditIsolation() {
     check(!sharedReload.proactiveJianpinMatches("xg", 3).empty(), "lost shared words");
 
     Twin undo;
-    for (int i = 0; i < 4; ++i) train(undo, "org.source", true);
+    for (int i = 0; i < 6; ++i) train(undo, "org.source", true);
     probe(undo, "before-target-commit");
     train(undo, "org.target", true);
     check(undo.observeUndo("星港", false), "undo failed");

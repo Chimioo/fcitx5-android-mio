@@ -5,6 +5,7 @@ import org.fcitx.fcitx5.android.core.LearningSession
 import org.fcitx.fcitx5.android.input.candidates.rerank.ConversationContextBuffer
 import org.fcitx.fcitx5.android.input.candidates.rerank.EditorEditTracker
 import org.fcitx.fcitx5.android.input.candidates.rerank.InContextCopyBooster
+import org.fcitx.fcitx5.android.input.candidates.rerank.RecentCommitUndoTracker
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -131,5 +132,73 @@ class LearningRegressionTest {
             nowMs = 1_000_000L,
         )
         assertEquals(0f, tripleBoosts[0], 1e-6f)
+    }
+
+    @Test
+    fun inContextCopyBoosterIsolatesClipboardBySourceApp() {
+        InContextCopyBooster.clearClipboard()
+        val now = 2_000_000L
+        InContextCopyBooster.onClipboardUpdated(
+            text = "量子纠错芯片",
+            isSensitive = false,
+            nowMs = now,
+            sourceApp = "com.app.alpha",
+        )
+        val sameAppBoosts = InContextCopyBooster.computeCopyBoosts(
+            texts = listOf("量子纠错芯片", "天气"),
+            competingIndices = intArrayOf(0, 1),
+            editorContext = "",
+            softPriorContext = "",
+            isPredict = false,
+            isSensitive = false,
+            nowMs = now + 100L,
+            activeApp = "com.app.alpha",
+        )
+        assertTrue(sameAppBoosts[0] > 0f)
+
+        val otherAppBoosts = InContextCopyBooster.computeCopyBoosts(
+            texts = listOf("量子纠错芯片", "天气"),
+            competingIndices = intArrayOf(0, 1),
+            editorContext = "",
+            softPriorContext = "",
+            isPredict = false,
+            isSensitive = false,
+            nowMs = now + 100L,
+            activeApp = "com.app.beta",
+        )
+        assertEquals(0f, otherAppBoosts[0], 1e-6f)
+        InContextCopyBooster.clearClipboard()
+    }
+
+    @Test
+    fun recentCommitUndoTrackerSupportsMultiStepBackspaceAndIgnoresNonTailCut() {
+        val tracker = RecentCommitUndoTracker()
+        val t0 = 10_000L
+        // Commit "今天" (0..2) then "天气" (2..4)
+        tracker.recordCommit(endCursor = 2, charLength = 2, nowMs = t0)
+        tracker.recordCommit(endCursor = 4, charLength = 2, nowMs = t0 + 500L)
+
+        // Cutting earlier text [0, 1] does NOT touch tail cursor 4 -> must NOT undo!
+        assertEquals(0, tracker.onDeleteSelection(0, 1, t0 + 600L))
+
+        // Backspace #1 at cursor 4 -> unlearns "天气" (cursor moves 4 -> 3)
+        assertTrue(tracker.onBackspace(4, 4, t0 + 700L))
+        // Backspace #2 at cursor 3 -> finishes deleting "天气" without double-undoing "今天"
+        assertFalse(tracker.onBackspace(3, 3, t0 + 800L))
+        // Backspace #3 at cursor 2 -> unlearns "今天" (within 15s window!)
+        assertTrue(tracker.onBackspace(2, 2, t0 + 11_000L))
+        // Backspace #4 at cursor 1 -> finishes deleting "今天"
+        assertFalse(tracker.onBackspace(1, 1, t0 + 11_100L))
+        // Nothing left to unlearn
+        assertFalse(tracker.onBackspace(0, 0, t0 + 11_200L))
+
+        // Selecting and deleting across two committed words at the tail unlearns both
+        tracker.recordCommit(endCursor = 2, charLength = 2, nowMs = t0 + 20_000L)
+        tracker.recordCommit(endCursor = 5, charLength = 3, nowMs = t0 + 20_200L)
+        assertEquals(2, tracker.onDeleteSelection(0, 5, t0 + 20_500L))
+
+        // Expired entry (> 15s) is ignored
+        tracker.recordCommit(endCursor = 3, charLength = 3, nowMs = t0 + 30_000L)
+        assertFalse(tracker.onBackspace(3, 3, t0 + 46_000L))
     }
 }

@@ -123,9 +123,9 @@ class RerankFusionEngineTest {
         assertEquals(1, parsed.appProfiles.size)
         assertEquals(30L, parsed.appProfiles[0].commits)
         assertTrue(parsed.appProfiles[0].isolated)
-        assertFalse(parsed.appProfiles[0].predictionIsolated)
-        val pinned = sample.replace("\"isolated\":true", "\"isolated\":true,\"predictionIsolated\":true")
-        assertTrue(LearningDashboardData.parseOrEmpty(pinned).appProfiles.single().predictionIsolated)
+        assertTrue(parsed.appProfiles[0].predictionIsolated)
+        val shared = sample.replace("\"isolated\":true", "\"isolated\":true,\"predictionIsolated\":false")
+        assertFalse(LearningDashboardData.parseOrEmpty(shared).appProfiles.single().predictionIsolated)
     }
 
     @Test

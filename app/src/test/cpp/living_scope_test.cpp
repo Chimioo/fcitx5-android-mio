@@ -11,12 +11,14 @@ using namespace libime;
 
 int main() {
     PinyinPersonalProfile p;
+    // Legacy AP record without the 14th column defaults to isolated when
+    // isolated==1, matching privacy-first per-app Living isolation.
     std::istringstream old("LIBIME_PERSONAL_V8\n"
         "AP\tchat.a\t10\t0.75\t0\t1\t\t10\t1000\t0\t1\t0\t2\n");
-    p.load(old);
+    assert(p.load(old));
     p.setActiveApp("chat.a");
     p.setActiveInputRole(InputRole::ShortMessage);
-    assert(p.habitContext().app == "chat.a" && p.livingContext().app == "*");
+    assert(p.habitContext().app == "chat.a" && p.livingContext().app == "chat.a");
     auto &m = p.living();
     assert(m.loadModelSync("app/src/learning/assets/usr/share/libime/mio_living.bin"));
     {
@@ -53,11 +55,24 @@ int main() {
             m.finishClause(p.livingContext());
         }
     };
+    // Default per-app isolation: chat.a's Living words do NOT leak into chat.b.
+    teach("私人窝", "si'ren'wo");
+    assert(predicts("私人窝"));
+    p.setActiveApp("chat.b");
+    assert(p.livingContext().app == "chat.b");
+    assert(!m.undoLastCommit(p.livingContext()));
+    assert(!predicts("私人窝"));
+
+    // Opting both apps into the shared "*" pool enables cross-app recall.
+    p.recordCommitStats("chat.b", "测试", 0);
+    assert(p.setPredictionIsolated("chat.a", false));
+    assert(p.setPredictionIsolated("chat.b", false));
+    p.setActiveApp("chat.a");
+    assert(p.livingContext().app == "*");
     teach("星洛湾", "xing'luo'wan");
     p.setActiveApp("chat.b");
     assert(!m.undoLastCommit(p.livingContext()));
     assert(predicts("星洛湾"));
-    p.recordCommitStats("chat.b", "测试", 0);
     assert(p.setPredictionIsolated("chat.b", true));
     assert(!predicts("星洛湾"));
     teach("云岚港", "yun'lan'gang");
@@ -75,7 +90,7 @@ int main() {
     std::stringstream settings, memory;
     p.save(settings);
     assert(m.saveUserState(memory));
-    p.load(settings);
+    assert(p.load(settings));
     assert(m.loadUserState(memory));
     p.setActiveInputRole(InputRole::ShortMessage);
     p.setActiveApp("chat.b");
