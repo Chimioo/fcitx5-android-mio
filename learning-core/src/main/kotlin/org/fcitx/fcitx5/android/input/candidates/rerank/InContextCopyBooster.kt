@@ -73,6 +73,53 @@ object InContextCopyBooster {
         return codes
     }
 
+    private val LEGAL_REDUPLICABLE_DOUBLE_HAN = hashSetOf(
+        "休息", "放松", "考虑", "研究", "商量", "讨论", "沟通", "交流",
+        "了解", "学习", "练习", "锻炼", "调整", "整理", "清理", "检查",
+        "核对", "确认", "测试", "体验", "尝试", "感受", "体会", "思考",
+        "琢磨", "打听", "观察", "照顾", "收拾", "打扫", "活动", "溜达",
+        "散步", "热闹", "高兴", "开心", "舒服", "明白", "清楚", "仔细",
+        "认真", "好好", "慢慢", "轻轻", "悄悄", "哈哈", "呵呵", "嘿嘿",
+        "嘻嘻", "谢谢", "拜拜", "辛苦", "帮忙", "解释", "介绍", "说明",
+        "汇报", "总结", "复盘", "反思", "对比", "比较", "评估", "规划",
+        "安排", "准备", "复习", "预习", "巩固", "消化", "适应", "配合",
+        "协调", "平衡", "优化", "改进", "改善", "完善", "梳理", "排查",
+        "验证", "校验", "演示", "展示", "表现", "培养", "提醒", "鼓励",
+        "安慰", "陪伴", "招待", "感谢", "欣赏", "品尝", "回味", "回忆",
+    )
+
+    private fun trimTrailingSpaceAndPunc(raw: String): String {
+        var end = raw.length
+        while (end > 0) {
+            val cp = raw.codePointBefore(end)
+            val type = Character.getType(cp)
+            val isSpaceOrPunc = Character.isWhitespace(cp) ||
+                type == Character.CONNECTOR_PUNCTUATION.toInt() ||
+                type == Character.DASH_PUNCTUATION.toInt() ||
+                type == Character.START_PUNCTUATION.toInt() ||
+                type == Character.END_PUNCTUATION.toInt() ||
+                type == Character.INITIAL_QUOTE_PUNCTUATION.toInt() ||
+                type == Character.FINAL_QUOTE_PUNCTUATION.toInt() ||
+                type == Character.OTHER_PUNCTUATION.toInt()
+            if (!isSpaceOrPunc) break
+            end -= Character.charCount(cp)
+        }
+        return if (end == raw.length) raw else raw.substring(0, end)
+    }
+
+    internal fun isImmediateTailEcho(editorTrimmed: String, cand: String): Boolean {
+        if (editorTrimmed.isEmpty() || cand.isEmpty()) return false
+        if (!editorTrimmed.endsWith(cand)) return false
+        // Allow genuine 2-char ABAB Chinese reduplication (e.g. "考虑" -> "考虑")
+        // unless it already ends with "考虑考虑" (triple stutter).
+        if (cand in LEGAL_REDUPLICABLE_DOUBLE_HAN &&
+            !editorTrimmed.endsWith(cand + cand)
+        ) {
+            return false
+        }
+        return true
+    }
+
     private fun clampScanText(raw: String): String =
         if (raw.length > MAX_SCAN_CHARS) raw.substring(0, MAX_SCAN_CHARS) else raw
 
@@ -222,8 +269,10 @@ object InContextCopyBooster {
         val trimmedClipboard = if (latestClip.length <= 24) latestClip.trim() else ""
 
         // Strip trailing sentence-local immediate duplication guard:
-        // if the editor literally ends with candidate `w`, don't boost repeating `w` right away.
-        val editorTrimmed = editorContext.trimEnd()
+        // if the editor literally ends with candidate `w` (or its suffix after
+        // stripping trailing spaces/punctuation), don't boost repeating `w`
+        // unless it is a legitimate Chinese reduplication.
+        val editorTrimmed = trimTrailingSpaceAndPunc(editorContext)
 
         // Lazily extract salient entities for sub-segment matching on long
         // multi-word candidates (e.g. "去玩黑神话" when clipboard has "黑神话").
@@ -259,8 +308,10 @@ object InContextCopyBooster {
             val cand = texts[origIdx]
             if (!isEligibleCopyCandidate(cand)) continue
 
-            // Avoid nudging immediate word-for-word stuttering right after committing the same word.
-            if (editorTrimmed.endsWith(cand)) continue
+            // Avoid nudging immediate word-for-word or suffix-overlap stuttering
+            // right after committing the same word (while keeping legal Chinese
+            // reduplications like "看→看", "考虑→考虑").
+            if (isImmediateTailEcho(editorTrimmed, cand)) continue
 
             val hasHan = containsHan(cand)
             val hasAscii = containsAsciiLetter(cand)
@@ -354,7 +405,7 @@ object InContextCopyBooster {
                     val candLower = if (hasAscii) cand.lowercase() else ""
                     for ((ent, entBase) in entities) {
                         val entCp = ent.codePointCount(0, ent.length)
-                        if (entCp >= cpLen || editorTrimmed.endsWith(ent)) continue
+                        if (entCp >= cpLen || isImmediateTailEcho(editorTrimmed, ent)) continue
                         val entHasAscii = containsAsciiLetter(ent)
                         val hit = matchStrength(ent, entHasAscii, cand, candLower)
                         if (hit > 0f) {
