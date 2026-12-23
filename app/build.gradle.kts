@@ -127,6 +127,17 @@ abstract class MergeFlavorDataDescriptorTask : org.gradle.api.DefaultTask() {
     }
 }
 
+val learningPrebuiltAssetsDir = layout.projectDirectory.dir("src/learning/prebuilt")
+val syncLearningPrebuiltAssets = tasks.register<Copy>("syncLearningPrebuiltAssets") {
+    dependsOn("installFcitxComponent", "deleteFcitxComponentExcludeFiles")
+    from(learningPrebuiltAssetsDir)
+    into(layout.projectDirectory.dir("src/main/assets"))
+}
+
+tasks.named("generateDataDescriptor") {
+    dependsOn(syncLearningPrebuiltAssets)
+}
+
 val learningExtraAssetsDir = layout.projectDirectory.dir("src/learning/assets")
 val generateLearningDataDescriptor = tasks.register<MergeFlavorDataDescriptorTask>(
     "generateLearningDataDescriptor"
