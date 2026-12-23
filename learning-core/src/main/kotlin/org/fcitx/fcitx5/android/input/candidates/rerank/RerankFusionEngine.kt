@@ -326,6 +326,7 @@ object RerankFusionEngine {
         if (!InContextCopyBooster.hasActiveSource(
                 input.context, softPrior, input.clipboardOverride,
                 followingContext = input.followingContext,
+                activeApp = input.activeApp,
             )
         ) {
             return FusionOutput(result = null, trace = null)
@@ -351,6 +352,7 @@ object RerankFusionEngine {
             clipboardOverride = input.clipboardOverride,
             flags = input.flags,
             followingContext = input.followingContext,
+            activeApp = input.activeApp,
         )
         if (rawCopyBoosts.all { it <= 0.05f }) {
             return FusionOutput(result = null, trace = null)

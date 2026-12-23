@@ -1516,7 +1516,7 @@ private fun AppDetailBottomSheet(
                     checked = profile.predictionIsolated,
                     onCheckedChange = onSetPredictionIsolated,
                     title = "独立预测",
-                    summary = "默认跨应用学习联想和补全。开启后使用本应用的预测记录，原有记录不会合并。指定的交流对象始终单独学习。",
+                    summary = "默认按应用隔离联想和补全记录，保护不同场景隐私。关闭后将改用跨应用共享预测池，原有记录不会合并。指定的交流对象始终单独学习。",
                 )
                 SwitchPreference(
                     checked = profile.peer,

@@ -29,6 +29,7 @@ import org.fcitx.fcitx5.android.input.bar.ui.idle.SmartOpenersUi
 import org.fcitx.fcitx5.android.input.candidates.rerank.ConversationContextBuffer
 import org.fcitx.fcitx5.android.input.candidates.rerank.EditorEditTracker
 import org.fcitx.fcitx5.android.input.candidates.rerank.InContextCopyBooster
+import org.fcitx.fcitx5.android.input.candidates.rerank.RecentCommitUndoTracker
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.keyboard.KeyboardWindow
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry
@@ -65,8 +66,8 @@ internal object LearningServiceController {
     private var currentCapabilityFlags = CapabilityFlags.DefaultFlags
     private var livingPeer = 0
     private var pendingClipboardPrimeText: String? = null
-    private var lastCommitEndCursor = -1
-    private var lastCommitUptimeMs = 0L
+    private var pendingClipboardPrimeApp: String? = null
+    private val recentCommitUndo = RecentCommitUndoTracker()
     private var lastBackspaceUptimeMs = 0L
     private var lastBoundaryPulseUptimeMs = 0L
     private var pendingPostCommitSurroundingSync = false
@@ -102,13 +103,6 @@ internal object LearningServiceController {
         if (!inputEditorActive || !editorLearningEnabled()) return
         val session = LearningSession(currentAppPackage)
         service.postFcitxJob { withContext(session) { block() } }
-    }
-
-    private fun isCursorAtRecentCommitTail(sel: CursorRange): Boolean {
-        if (lastCommitEndCursor < 0 || lastCommitUptimeMs <= 0L) return false
-        val elapsed = SystemClock.uptimeMillis() - lastCommitUptimeMs
-        if (elapsed !in 0L..8_000L) return false
-        return sel.end == lastCommitEndCursor
     }
 
     private fun resolveTouchPosture(service: FcitxInputMethodService): Int =
@@ -171,26 +165,30 @@ internal object LearningServiceController {
             val fieldSensitive = inputEditorActive && currentInputSensitive()
             if (entry.sensitive || fieldSensitive || !LearningRuntime.pinyinLearningEnabled) {
                 pendingClipboardPrimeText = null
-                InContextCopyBooster.onClipboardUpdated(entry.text, true)
+                pendingClipboardPrimeApp = null
+                InContextCopyBooster.onClipboardUpdated(
+                    entry.text,
+                    isSensitive = true,
+                    sourceApp = currentAppPackage,
+                )
                 return@OnClipboardUpdateListener
             }
             if (!inputEditorActive) {
                 pendingClipboardPrimeText = entry.text
+                pendingClipboardPrimeApp = currentAppPackage
                 return@OnClipboardUpdateListener
             }
             pendingClipboardPrimeText = null
-            InContextCopyBooster.onClipboardUpdated(entry.text, false)
+            pendingClipboardPrimeApp = null
+            InContextCopyBooster.onClipboardUpdated(
+                entry.text,
+                isSensitive = false,
+                sourceApp = currentAppPackage,
+            )
             primeClipboardEntities(service, entry.text)
         }
         clipboardPrimeListener = listener
         ClipboardManager.addOnUpdateListener(listener)
-        ClipboardManager.lastEntry?.let { entry ->
-            if (!entry.sensitive && entry.text.isNotBlank() &&
-                System.currentTimeMillis() - entry.timestamp <= InContextCopyBooster.CLIPBOARD_TTL_MS
-            ) {
-                InContextCopyBooster.onClipboardUpdated(entry.text, isSensitive = false, nowMs = entry.timestamp)
-            }
-        }
     }
 
     fun onServiceDestroyed(service: FcitxInputMethodService) {
@@ -217,8 +215,7 @@ internal object LearningServiceController {
         invalidateEditorLearning()
         livingPeer = 0
         editorEdits.clear()
-        lastCommitEndCursor = -1
-        lastCommitUptimeMs = 0L
+        recentCommitUndo.clear()
         lastSyncedSurroundingText = null
         lastSyncedFollowingText = ""
         lastSyncedSelectedText = ""
@@ -250,12 +247,24 @@ internal object LearningServiceController {
             }
         }
         val pendingClip = pendingClipboardPrimeText
+        val pendingApp = pendingClipboardPrimeApp
         pendingClipboardPrimeText = null
+        pendingClipboardPrimeApp = null
         if (pendingClip != null) {
+            val sameApp = !pkgChanged && !pendingApp.isNullOrEmpty() &&
+                pendingApp == currentAppPackage
             if (currentInputSensitive()) {
-                InContextCopyBooster.onClipboardUpdated(pendingClip, true)
-            } else {
-                InContextCopyBooster.onClipboardUpdated(pendingClip, false)
+                InContextCopyBooster.onClipboardUpdated(
+                    pendingClip,
+                    isSensitive = true,
+                    sourceApp = currentAppPackage,
+                )
+            } else if (sameApp) {
+                InContextCopyBooster.onClipboardUpdated(
+                    pendingClip,
+                    isSensitive = false,
+                    sourceApp = currentAppPackage,
+                )
                 primeClipboardEntities(service, pendingClip)
             }
         }
@@ -277,6 +286,7 @@ internal object LearningServiceController {
         if (sensitivityChanged || (flags.flags and CapabilityFlag.PasswordOrSensitive.flag) != 0UL) {
             LearningRuntime.clearSessionFeedback()
             editorEdits.clear()
+            recentCommitUndo.clear()
         }
         val touchPosture = resolveTouchPosture(service)
         val inputRole = resolveInputRole(info)
@@ -339,17 +349,15 @@ internal object LearningServiceController {
         livingPeer = 0
         inputEditorActive = false
         editorEdits.clear()
+        recentCommitUndo.clear()
         postEngineJob(service) {
             LearningRuntime.manageLearningActionOnEngine("reset_living_peer", "", "", 0f)
         }
     }
 
     fun onCursorUpdate(service: FcitxInputMethodService, newSelStart: Int, newSelEnd: Int) {
-        if (newSelStart != newSelEnd) return
-        if (service.composing.isEmpty() && lastCommitEndCursor >= 0 && newSelStart != lastCommitEndCursor) {
-            lastCommitEndCursor = -1
-            lastCommitUptimeMs = 0L
-        }
+        // Minor cursor moves no longer wipe recentCommitUndo; the tracker
+        // enforces tail-cursor alignment and a 15s TTL on actual deletion.
     }
 
     fun onKeyDownIntercept(
@@ -370,14 +378,7 @@ internal object LearningServiceController {
                 }
             }
         } else if (keyCode == KeyEvent.KEYCODE_DEL) {
-            val lastSel = service.selection.latest
-            lastBackspaceUptimeMs = SystemClock.uptimeMillis()
-            if (editorLearningEnabled()) {
-                editorEdits.onBackspace(lastSel.start, lastSel.end, lastBackspaceUptimeMs)
-            }
-            if (isCursorAtRecentCommitTail(lastSel)) {
-                postEngineJob(service) { LearningRuntime.notifyCommittedDeletedOnEngine(1) }
-            }
+            onBackspaceKey(service, service.selection.latest, isComposing = false)
         }
     }
 
@@ -389,27 +390,37 @@ internal object LearningServiceController {
     }
 
     fun onBackspaceKey(service: FcitxInputMethodService, lastSelection: CursorRange, isComposing: Boolean) {
-        lastBackspaceUptimeMs = SystemClock.uptimeMillis()
+        val now = SystemClock.uptimeMillis()
+        lastBackspaceUptimeMs = now
         if (isComposing) return
         if (editorLearningEnabled()) {
-            editorEdits.onBackspace(lastSelection.start, lastSelection.end, lastBackspaceUptimeMs)
+            editorEdits.onBackspace(lastSelection.start, lastSelection.end, now)
         }
-        if (isCursorAtRecentCommitTail(lastSelection)) {
-            postEngineJob(service) { LearningRuntime.notifyCommittedDeletedOnEngine(1) }
+        if (lastSelection.isEmpty()) {
+            if (recentCommitUndo.onBackspace(lastSelection.start, lastSelection.end, now)) {
+                postEngineJob(service) { LearningRuntime.notifyCommittedDeletedOnEngine(1) }
+            }
+        } else {
+            val count = recentCommitUndo.onDeleteSelection(lastSelection.start, lastSelection.end, now)
+            if (count > 0) {
+                postEngineJob(service) {
+                    repeat(count) { LearningRuntime.notifyCommittedDeletedOnEngine(1) }
+                }
+            }
         }
     }
 
     fun onDeleteSelection(service: FcitxInputMethodService, lastSelection: CursorRange, isComposing: Boolean) {
         if (lastSelection.isEmpty() || isComposing) return
-        val deletedCount = (lastSelection.end - lastSelection.start).coerceAtLeast(1)
+        val now = SystemClock.uptimeMillis()
         if (editorLearningEnabled()) {
-            editorEdits.onBackspace(lastSelection.start, lastSelection.end, SystemClock.uptimeMillis())
+            editorEdits.onBackspace(lastSelection.start, lastSelection.end, now)
         }
-        if (isCursorAtRecentCommitTail(lastSelection)) {
-            postEngineJob(service) { LearningRuntime.notifyCommittedDeletedOnEngine(deletedCount) }
-        } else {
-            lastCommitEndCursor = -1
-            lastCommitUptimeMs = 0L
+        val count = recentCommitUndo.onDeleteSelection(lastSelection.start, lastSelection.end, now)
+        if (count > 0) {
+            postEngineJob(service) {
+                repeat(count) { LearningRuntime.notifyCommittedDeletedOnEngine(1) }
+            }
         }
     }
 
@@ -462,15 +473,14 @@ internal object LearningServiceController {
             }
         }
         if (observeReplacement) {
-            lastCommitEndCursor = if (cursor == -1) start + text.length else start + cursor
-            lastCommitUptimeMs = SystemClock.uptimeMillis()
+            val endCur = if (cursor == -1) start + text.length else start + cursor
+            recentCommitUndo.recordCommit(endCur, text.length, SystemClock.uptimeMillis())
         } else {
             if (recordInConversation) {
-                lastCommitEndCursor = if (cursor == -1) start + text.length else start + cursor
-                lastCommitUptimeMs = SystemClock.uptimeMillis()
+                val endCur = if (cursor == -1) start + text.length else start + cursor
+                recentCommitUndo.recordCommit(endCur, text.length, SystemClock.uptimeMillis())
             } else {
-                lastCommitEndCursor = -1
-                lastCommitUptimeMs = 0L
+                recentCommitUndo.clear()
             }
             LearningRuntime.notifyExternalCommit(text, recordInConversation)
             if (pulseTwin && text.length >= 2 && LearningRuntime.pinyinLearningEnabled && !currentInputSensitive()) {

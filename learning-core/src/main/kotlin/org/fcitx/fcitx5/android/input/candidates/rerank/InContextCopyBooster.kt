@@ -44,7 +44,11 @@ object InContextCopyBooster {
     private data class ClipSlot(
         val text: String,
         val timestampMs: Long,
+        val sourceApp: String = "",
     )
+
+    private fun slotVisibleInApp(slot: ClipSlot, activeApp: String): Boolean =
+        slot.sourceApp.isEmpty() || activeApp.isEmpty() || slot.sourceApp == activeApp
 
     private val lock = Any()
     private val recentClipboardRing = ArrayDeque<ClipSlot>(MAX_CLIPBOARD_SLOTS + 1)
@@ -142,6 +146,7 @@ object InContextCopyBooster {
         text: String,
         isSensitive: Boolean,
         nowMs: Long = System.currentTimeMillis(),
+        sourceApp: String = "",
     ) {
         synchronized(lock) {
             pruneClipboardLocked(nowMs)
@@ -166,8 +171,8 @@ object InContextCopyBooster {
             } else {
                 clean
             }
-            recentClipboardRing.removeAll { it.text == capped }
-            recentClipboardRing.addLast(ClipSlot(capped, nowMs))
+            recentClipboardRing.removeAll { it.text == capped && it.sourceApp == sourceApp }
+            recentClipboardRing.addLast(ClipSlot(capped, nowMs, sourceApp))
             while (recentClipboardRing.size > MAX_CLIPBOARD_SLOTS) {
                 recentClipboardRing.removeFirst()
             }
@@ -182,22 +187,29 @@ object InContextCopyBooster {
         }
     }
 
-    fun getActiveClipboard(nowMs: Long = System.currentTimeMillis()): String {
+    fun getActiveClipboard(
+        nowMs: Long = System.currentTimeMillis(),
+        activeApp: String = "",
+    ): String {
         synchronized(lock) {
             pruneClipboardLocked(nowMs)
-            if (recentClipboardRing.isEmpty()) return ""
-            return if (recentClipboardRing.size == 1) {
-                recentClipboardRing.last().text
+            val visible = recentClipboardRing.filter { slotVisibleInApp(it, activeApp) }
+            if (visible.isEmpty()) return ""
+            return if (visible.size == 1) {
+                visible.last().text
             } else {
-                recentClipboardRing.joinToString("\n") { it.text }
+                visible.joinToString("\n") { it.text }
             }
         }
     }
 
-    private fun getLatestClipboardSlot(nowMs: Long = System.currentTimeMillis()): String {
+    private fun getLatestClipboardSlot(
+        nowMs: Long = System.currentTimeMillis(),
+        activeApp: String = "",
+    ): String {
         synchronized(lock) {
             pruneClipboardLocked(nowMs)
-            return recentClipboardRing.lastOrNull()?.text.orEmpty()
+            return recentClipboardRing.lastOrNull { slotVisibleInApp(it, activeApp) }?.text.orEmpty()
         }
     }
 
@@ -220,13 +232,14 @@ object InContextCopyBooster {
         clipboardOverride: String? = null,
         nowMs: Long = System.currentTimeMillis(),
         followingContext: String = "",
+        activeApp: String = "",
     ): Boolean {
         if (editorContext.isNotEmpty() || softPriorContext.isNotEmpty() ||
             followingContext.isNotEmpty()
         ) {
             return true
         }
-        val clipboard = clipboardOverride ?: getActiveClipboard(nowMs)
+        val clipboard = clipboardOverride ?: getActiveClipboard(nowMs, activeApp)
         return clipboard.isNotEmpty()
     }
 
@@ -248,6 +261,7 @@ object InContextCopyBooster {
         nowMs: Long = System.currentTimeMillis(),
         flags: IntArray? = null,
         followingContext: String = "",
+        activeApp: String = "",
     ): FloatArray {
         val out = FloatArray(competingIndices.size)
         // Copying words already present in the editor, recent messages, or clipboard
@@ -255,7 +269,7 @@ object InContextCopyBooster {
         // prediction it regurgitates previously typed text without grammatical fit.
         if (isSensitive || isPredict || competingIndices.isEmpty()) return out
 
-        val clipboard = clipboardOverride ?: getActiveClipboard(nowMs)
+        val clipboard = clipboardOverride ?: getActiveClipboard(nowMs, activeApp)
         if (editorContext.isEmpty() && softPriorContext.isEmpty() &&
             clipboard.isEmpty() && followingContext.isEmpty()
         ) {
@@ -265,7 +279,7 @@ object InContextCopyBooster {
         val priorLower = if (containsAsciiLetter(softPriorContext)) softPriorContext.lowercase() else ""
         val clipLower = if (containsAsciiLetter(clipboard)) clipboard.lowercase() else ""
         val followLower = if (containsAsciiLetter(followingContext)) followingContext.lowercase() else ""
-        val latestClip = clipboardOverride ?: getLatestClipboardSlot(nowMs)
+        val latestClip = clipboardOverride ?: getLatestClipboardSlot(nowMs, activeApp)
         val trimmedClipboard = if (latestClip.length <= 24) latestClip.trim() else ""
 
         // Strip trailing sentence-local immediate duplication guard:

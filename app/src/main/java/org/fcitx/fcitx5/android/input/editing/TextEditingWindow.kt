@@ -79,7 +79,11 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
             cutButton.setOnClickListener {
                 // deactivate select button after operation
                 userSelection = false
-                LearningFeature.onExternalUndo(service)
+                LearningFeature.onDeleteSelection(
+                    service,
+                    service.currentInputSelection,
+                    service.composing.isNotEmpty(),
+                )
                 service.currentInputConnection?.performContextMenuAction(android.R.id.cut)
             }
             copyButton.setOnClickListener {
@@ -92,7 +96,11 @@ class TextEditingWindow : InputWindow.ExtendedInputWindow<TextEditingWindow>(),
             }
             backspaceButton.onClickWithRepeating {
                 userSelection = false
-                LearningFeature.onExternalUndo(service)
+                LearningFeature.onBackspaceKey(
+                    service,
+                    service.currentInputSelection,
+                    service.composing.isNotEmpty(),
+                )
                 service.sendDownUpKeyEvents(KeyEvent.KEYCODE_DEL)
             }
             clipboardButton.setOnClickListener {

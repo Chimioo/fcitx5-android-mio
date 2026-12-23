@@ -95,9 +95,12 @@ value class CapabilityFlags constructor(val flags: ULong) {
             CapabilityFlag.SurroundingText
         )
 
-        fun fromEditorInfo(info: EditorInfo): CapabilityFlags {
+        fun fromEditorInfo(info: EditorInfo): CapabilityFlags =
+            fromInputTypeAndImeOptions(info.inputType, info.imeOptions)
+
+        internal fun fromInputTypeAndImeOptions(inputType: Int, imeOptions: Int): CapabilityFlags {
             var flags = DefaultFlags.flags
-            info.imeOptions.let {
+            imeOptions.let {
                 if (it.hasFlag(EditorInfo.IME_FLAG_FORCE_ASCII)) {
                     flags += CapabilityFlag.Alpha
                 }
@@ -105,7 +108,7 @@ value class CapabilityFlags constructor(val flags: ULong) {
                     flags += CapabilityFlag.Sensitive
                 }
             }
-            info.inputType.let {
+            inputType.let {
                 when (it and InputType.TYPE_MASK_CLASS) {
                     InputType.TYPE_NULL -> {
                         flags -= CapabilityFlag.Preedit
@@ -142,6 +145,7 @@ value class CapabilityFlags constructor(val flags: ULong) {
                                 equals(InputType.TYPE_TEXT_VARIATION_WEB_EMAIL_ADDRESS)
                             ) {
                                 flags += CapabilityFlag.Email
+                                flags += CapabilityFlag.Sensitive
                             }
                             if (equals(InputType.TYPE_TEXT_VARIATION_PASSWORD) ||
                                 equals(InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)
@@ -156,21 +160,23 @@ value class CapabilityFlags constructor(val flags: ULong) {
                             }
                             if (equals(InputType.TYPE_TEXT_VARIATION_URI)) {
                                 flags += CapabilityFlag.Url
+                                flags += CapabilityFlag.Sensitive
                             }
                         }
                     }
                     InputType.TYPE_CLASS_NUMBER -> {
                         flags += CapabilityFlag.NoSpellCheck
                         flags += CapabilityFlag.Number
+                        flags += CapabilityFlag.Sensitive
                         if ((it and InputType.TYPE_MASK_VARIATION) == InputType.TYPE_NUMBER_VARIATION_PASSWORD) {
                             flags += CapabilityFlag.Password
-                            flags += CapabilityFlag.Sensitive
                             flags -= CapabilityFlag.SurroundingText
                         }
                     }
                     InputType.TYPE_CLASS_PHONE -> {
                         flags += CapabilityFlag.NoSpellCheck
                         flags += CapabilityFlag.Dialable
+                        flags += CapabilityFlag.Sensitive
                     }
                     InputType.TYPE_CLASS_DATETIME -> {
                         flags += CapabilityFlag.NoSpellCheck

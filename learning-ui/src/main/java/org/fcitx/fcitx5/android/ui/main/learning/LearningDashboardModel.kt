@@ -279,7 +279,7 @@ data class AppProfileData(
     val avgChars: Float = 2f,
     val peer: Boolean = false,
     val closestPeer: String = "",
-    val predictionIsolated: Boolean = false,
+    val predictionIsolated: Boolean = true,
 )
 
 @Serializable
