@@ -12,4 +12,52 @@
     <exclude
         domain="file"
         path="README.md" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.living" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.living.bak" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.personal" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.personal.bak" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.history" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.history.bak" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.dict" />
+    <exclude
+        domain="external"
+        path="data/pinyin/user.dict.bak" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.living" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.living.bak" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.personal" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.personal.bak" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.history" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.history.bak" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.dict" />
+    <exclude
+        domain="file"
+        path="data/pinyin/user.dict.bak" />
 </full-backup-content>
