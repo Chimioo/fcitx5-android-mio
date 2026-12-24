@@ -291,6 +291,11 @@ sealed interface MiuixPageState {
         val onEditTheme: (String) -> Unit,
         val onExportTheme: (String) -> Unit,
     ) : MiuixPageState
+
+    data class EmbeddedView(
+        override val title: String,
+        val factory: (Context) -> View,
+    ) : MiuixPageState
 }
 
 class SettingsNavKey(

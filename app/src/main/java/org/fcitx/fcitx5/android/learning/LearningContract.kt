@@ -8,10 +8,12 @@ import android.content.Context
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import kotlinx.coroutines.CoroutineScope
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.cursor.CursorRange
@@ -49,6 +51,15 @@ data class LearningDashboardEntry(
     val summary: String,
     val open: (Context) -> Unit,
 )
+
+/**
+ * Embedded dashboard page hosted inside Settings NavDisplay for matching navigation transitions.
+ */
+interface LearningDashboardPageHandle {
+    val view: View
+    fun onResume()
+    fun onDispose() {}
+}
 
 /**
  * Stable boundary implemented separately in `src/standard` (no-op) and `src/learning` (full).
@@ -161,4 +172,10 @@ interface LearningBridge {
     // --- Settings / Dashboard ---
     fun dashboardEntry(context: Context): LearningDashboardEntry?
     fun openDashboard(context: Context): Boolean
+    fun createDashboardPage(
+        context: Context,
+        fcitx: FcitxConnection,
+        scope: CoroutineScope,
+        onBack: () -> Unit,
+    ): LearningDashboardPageHandle? = null
 }

@@ -17,7 +17,6 @@ class CandidatesSettingsFragment : ManagedPreferenceFragment(AppPrefs.getInstanc
         LearningFeature.dashboardEntry(requireContext())?.let { entry ->
             screen.addPreference(
                 title = entry.title,
-                summary = entry.summary,
                 onClick = { entry.open(requireContext()) }
             )
         }

@@ -9,11 +9,13 @@ import android.content.Intent
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import kotlinx.coroutines.CoroutineScope
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CandidateWord
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.FcitxEvent
 import org.fcitx.fcitx5.android.core.RawConfig
+import org.fcitx.fcitx5.android.daemon.FcitxConnection
 import org.fcitx.fcitx5.android.data.theme.Theme
 import org.fcitx.fcitx5.android.input.FcitxInputMethodService
 import org.fcitx.fcitx5.android.input.candidates.rerank.RerankFusionEngine
@@ -21,6 +23,8 @@ import org.fcitx.fcitx5.android.input.cursor.CursorRange
 import org.fcitx.fcitx5.android.input.status.StatusAreaEntry
 import org.fcitx.fcitx5.android.input.wm.InputWindowManager
 import org.fcitx.fcitx5.android.ui.main.learning.LearningDashboardActivity
+import org.fcitx.fcitx5.android.ui.main.learning.LearningDashboardPresenter
+import org.fcitx.fcitx5.android.ui.main.learning.createLearningDashboardView
 import java.io.File
 
 /**
@@ -180,5 +184,32 @@ object LearningFeature : LearningBridge {
     override fun openDashboard(context: Context): Boolean {
         context.startActivity(Intent(context, LearningDashboardActivity::class.java))
         return true
+    }
+
+    override fun createDashboardPage(
+        context: Context,
+        fcitx: FcitxConnection,
+        scope: CoroutineScope,
+        onBack: () -> Unit,
+    ): LearningDashboardPageHandle {
+        val presenter = LearningDashboardPresenter(
+            context = context,
+            fcitx = fcitx,
+            scope = scope,
+            onBackAction = onBack,
+        )
+        presenter.syncSettingsState()
+        val dashboardView = createLearningDashboardView(
+            context = context,
+            controller = presenter.controller,
+            callbacks = presenter.callbacks,
+        )
+        return object : LearningDashboardPageHandle {
+            override val view: View = dashboardView
+            override fun onResume() {
+                presenter.syncSettingsState()
+                presenter.refreshData()
+            }
+        }
     }
 }

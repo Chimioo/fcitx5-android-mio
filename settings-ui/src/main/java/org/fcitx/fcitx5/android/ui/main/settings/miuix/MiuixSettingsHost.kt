@@ -143,6 +143,7 @@ fun attachMiuixSettings(
                         is MiuixPageState.Loading -> LoadingPage(page, onBack = { controller.onBack() })
                         is MiuixPageState.StandardList -> StandardListPage(page, onBack = { controller.onBack() })
                         is MiuixPageState.ThemePage -> ThemePageContent(page, onBack = { controller.onBack() })
+                        is MiuixPageState.EmbeddedView -> EmbeddedViewPage(page)
                     }
                 }
             }
@@ -173,6 +174,14 @@ private fun RenderActionIcon(
             modifier = Modifier.size(iconSize),
         )
     }
+}
+
+@Composable
+private fun EmbeddedViewPage(page: MiuixPageState.EmbeddedView) {
+    AndroidView(
+        factory = page.factory,
+        modifier = Modifier.fillMaxSize(),
+    )
 }
 
 @Composable

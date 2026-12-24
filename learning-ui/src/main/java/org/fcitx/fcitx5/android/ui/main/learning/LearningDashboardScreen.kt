@@ -142,6 +142,7 @@ fun LearningDashboardScreen(
 
     LaunchedEffect(selectedPage) {
         listState.scrollToItem(0)
+        scrollBehavior.state.heightOffset = 0f
     }
 
     Scaffold(
@@ -164,12 +165,13 @@ fun LearningDashboardScreen(
                 actions = {
                     IconButton(
                         onClick = callbacks::onRefresh,
-                        modifier = Modifier.padding(end = 12.dp),
+                        modifier = Modifier.padding(end = 6.dp),
                     ) {
                         Icon(
                             imageVector = MiuixIcons.Refresh,
                             contentDescription = "刷新",
                             tint = colors.onBackground,
+                            modifier = Modifier.size(22.dp),
                         )
                     }
                 },
@@ -198,10 +200,10 @@ fun LearningDashboardScreen(
             contentPadding = PaddingValues(
                 start = 12.dp,
                 end = 12.dp,
-                top = 6.dp,
-                bottom = innerPadding.calculateBottomPadding() + 28.dp,
+                top = 8.dp,
+                bottom = innerPadding.calculateBottomPadding() + 32.dp,
             ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             if (selectedPage == 0) {
                 // =============================================================
@@ -386,11 +388,11 @@ fun LearningDashboardScreen(
             else -> "重置触控校准？"
         },
         summary = when (confirmDialogKind) {
-            "forget_habit" -> "删除包含该词的简拼、补全和活体预测记录，保留词典中的词条。"
-            "clear_habits" -> "删除简拼、短语补全、活体神经预测（Living v2）在线记忆与预测统计记录，保留用户词典和触控校准数据。"
-            "reset_twin" -> "删除输入场景、话题关联、拼音纠错、常用句式和握姿适配记录，保留用户词典。"
-            "clear_all" -> "将删除用户词典中的词条、个人词频、各应用学习记录、活体预测记忆、常用语智能排序记录和触控校准数据。此操作无法撤销。"
-            else -> "清除横屏和竖屏的按键校准数据，保留个人词频。"
+            "forget_habit" -> "删除该词的预测记录，保留词典词条。"
+            "clear_habits" -> "删除简拼、短语与智能预测记录，保留词典与校准。"
+            "reset_twin" -> "删除场景、话题、纠错、句式与握姿记录，保留词典。"
+            "clear_all" -> "清空词典、词频、预测、常用语排序与触控校准，无法撤销。"
+            else -> "清除横竖屏按键校准，保留词频。"
         },
         onDismissRequest = { confirmDialogKind = null },
     ) {
@@ -1267,32 +1269,32 @@ private fun CoreLearningSwitchesSection(
     onToggle: (String, Boolean) -> Unit,
 ) {
     Column {
-        SmallTitle(text = "核心学习开关")
+        SmallTitle(text = "学习开关")
         Card(modifier = Modifier.fillMaxWidth()) {
             SwitchPreference(
                 checked = switches.learning,
                 onCheckedChange = { onToggle("learning", it) },
                 title = "启用个性化学习",
-                summary = "总开关，关闭后暂停所有学习记录与上下文记忆",
+                summary = "关闭后暂停学习与上下文记忆",
             )
             if (switches.learning) {
                 SwitchPreference(
                     checked = switches.candidate,
                     onCheckedChange = { onToggle("candidate", it) },
-                    title = "个性化候选排序学习",
-                    summary = "按个人词频、输入场景与话题优先推荐词语",
+                    title = "候选排序学习",
+                    summary = "按词频与场景优化排序",
                 )
                 SwitchPreference(
                     checked = switches.correction,
                     onCheckedChange = { onToggle("correction", it) },
-                    title = "个性化按键纠错学习",
-                    summary = "学习触控位置偏差与高频错键偏好",
+                    title = "按键纠错学习",
+                    summary = "校准触控偏差与错键偏好",
                 )
                 SwitchPreference(
                     checked = switches.backspace,
                     onCheckedChange = { onToggle("backspace", it) },
                     title = "退格纠错学习",
-                    summary = "退格重打后记住你的真实拼音与目标词",
+                    summary = "从退格重打中学习目标词",
                 )
             }
         }
@@ -1311,21 +1313,21 @@ private fun SmartLearningSettingsSection(
                 checked = settings.tapToRevertEnabled,
                 onCheckedChange = callbacks::onToggleTapToRevert,
                 title = "退格恢复拼音",
-                summary = "纠错结果或多字词上屏后，立即退格可恢复原拼音",
+                summary = "上屏后立即退格可恢复原拼音",
             )
 
             SwitchPreference(
                 checked = settings.conversationContextEnabled,
                 onCheckedChange = callbacks::onToggleConversationContext,
                 title = "对话上下文",
-                summary = "根据本应用的近期输入推荐词语。记录仅保存在内存中，敏感输入框停用此功能。",
+                summary = "仅在内存中参考近期输入，敏感框停用",
             )
 
             SwitchPreference(
                 checked = settings.indicatorEnabled,
                 onCheckedChange = callbacks::onToggleIndicator,
                 title = "标记优先推荐词",
-                summary = "用圆点标记根据上下文优先推荐的词语",
+                summary = "用圆点标记上下文推荐词",
             )
         }
     }
@@ -1344,13 +1346,13 @@ private fun AdvancedAndDataSettingsSection(
         Card(modifier = Modifier.fillMaxWidth()) {
             ArrowPreference(
                 title = "清理临时缓存",
-                summary = "管理临时词语和对话缓存",
+                summary = "临时词语与对话缓存",
                 onClick = onOpenCache,
             )
             ArrowPreference(
                 title = "重置学习数据",
                 titleColor = dangerTitleColors,
-                summary = "重置触控校准或清空全部学习数据",
+                summary = "触控校准与学习数据",
                 onClick = onOpenReset,
             )
         }
@@ -1482,59 +1484,43 @@ private fun AppDetailBottomSheet(
                 overflow = TextOverflow.Ellipsis,
             )
 
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.secondaryContainer)
-                    .clickable { onSetAppIsolated(!profile.isolated) }
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.secondaryContainer),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "独立学习",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onSurface,
-                    )
-                    Text(
-                        text = "单独记录词频、选词偏好和退格纠错。手动开启时也会打开独立预测。关闭后保留独立记录，改用共享记录。",
-                        fontSize = 11.5.sp,
-                        color = colors.onSurfaceVariantSummary,
-                    )
-                }
-                Switch(
+                SwitchPreference(
                     checked = profile.isolated,
                     onCheckedChange = onSetAppIsolated,
+                    title = "独立学习",
+                    summary = "单独记录词频、偏好与纠错",
                 )
-            }
-
-            if (profile.isolated && profile.mergedTarget.isEmpty()) {
-                SwitchPreference(
-                    checked = profile.predictionIsolated,
-                    onCheckedChange = onSetPredictionIsolated,
-                    title = "独立预测",
-                    summary = "默认按应用隔离联想和补全记录，保护不同场景隐私。关闭后将改用跨应用共享预测池，原有记录不会合并。指定的交流对象始终单独学习。",
-                )
-                SwitchPreference(
-                    checked = profile.peer,
-                    onCheckedChange = onSetAppPeer,
-                    title = "跨应用参考（实验）",
-                    summary = buildString {
-                        append("根据共同常用词自动关联已开启的应用。聊天时，前文相同且简拼得分接近，才会调整本应用用过的词。")
-                        if (profile.peer) {
-                            append("\n")
-                            if (profile.closestPeer.isEmpty()) {
-                                append("暂未找到用词相近的应用")
-                            } else {
-                                append("用词最相近的应用是")
-                                append(LearningLabels.appLabel(profile.closestPeer, appLabels))
+                if (profile.isolated && profile.mergedTarget.isEmpty()) {
+                    SwitchPreference(
+                        checked = profile.predictionIsolated,
+                        onCheckedChange = onSetPredictionIsolated,
+                        title = "独立预测",
+                        summary = "按应用隔离联想和补全记录",
+                    )
+                    SwitchPreference(
+                        checked = profile.peer,
+                        onCheckedChange = onSetAppPeer,
+                        title = "跨应用参考（实验）",
+                        summary = buildString {
+                            append("按共同常用词关联已开启的应用")
+                            if (profile.peer) {
+                                append(" · ")
+                                if (profile.closestPeer.isEmpty()) {
+                                    append("暂无相近应用")
+                                } else {
+                                    append("最相近：")
+                                    append(LearningLabels.appLabel(profile.closestPeer, appLabels))
+                                }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
 
             Row(
@@ -1618,12 +1604,12 @@ private fun CacheCleanupSheet(
         ) {
             ArrowPreference(
                 title = "清除临时词语",
-                summary = "仅清除从剪贴板和上下文中提取的词语",
+                summary = "剪贴板与上下文提取的词",
                 onClick = onClearEphemeral,
             )
             ArrowPreference(
                 title = "清除对话缓存",
-                summary = "清除各应用缓存在内存中的近期输入",
+                summary = "内存中的近期输入",
                 onClick = onClearConversation,
             )
         }
@@ -1653,13 +1639,13 @@ private fun ResetDataSheet(
             ArrowPreference(
                 title = "重置触控校准",
                 titleColor = dangerTitleColors,
-                summary = "清除横竖屏按键校准数据，保留词频记录",
+                summary = "清除按键校准，保留词频",
                 onClick = onRequestResetSpatial,
             )
             ArrowPreference(
                 title = "清空全部学习数据",
                 titleColor = dangerTitleColors,
-                summary = "清空用户词典、个人词频、应用学习、活体预测、常用语排序和触控校准数据",
+                summary = "清空所有学习与校准数据",
                 onClick = onRequestClearAll,
             )
         }

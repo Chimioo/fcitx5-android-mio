@@ -20,6 +20,8 @@ import android.text.format.Formatter
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.mikepenz.aboutlibraries.Libs
@@ -481,15 +483,7 @@ class MiuixSettingsCoordinator(
                 R.string.virtual_keyboard, AppPrefs.getInstance().keyboard
             )
             is SettingsRoute.CandidatesWindow -> renderCandidatesSettings()
-            is SettingsRoute.LearningDashboard -> {
-                LearningFeature.openDashboard(activity)
-                if (backStack.size > 1) {
-                    backStack.removeAt(backStack.lastIndex)
-                    renderCurrentRoute()
-                } else {
-                    renderIndex()
-                }
-            }
+            is SettingsRoute.LearningDashboard -> renderLearningDashboard()
             is SettingsRoute.Clipboard -> renderClipboardSettings()
             is SettingsRoute.CommonPhrase -> renderCommonPhraseSettings()
             is SettingsRoute.Symbol -> renderSimpleManagedPage(
@@ -512,6 +506,39 @@ class MiuixSettingsCoordinator(
     }
 
     /* ==================== Index, About, Licenses, Developer, Plugin ==================== */
+
+    private fun renderLearningDashboard() {
+        val entry = LearningFeature.dashboardEntry(activity)
+        val page = LearningFeature.createDashboardPage(
+            context = activity,
+            fcitx = fcitx,
+            scope = scope,
+            onBack = { handleBack() },
+        )
+        if (entry == null || page == null) {
+            LearningFeature.openDashboard(activity)
+            if (backStack.size > 1) {
+                backStack.removeAt(backStack.lastIndex)
+                controller.popCurrentPage()
+            }
+            renderCurrentRoute()
+            return
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                page.onResume()
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        pageDisposeAction = {
+            activity.lifecycle.removeObserver(observer)
+            page.onDispose()
+        }
+        controller.pageState = MiuixPageState.EmbeddedView(
+            title = entry.title,
+            factory = { page.view },
+        )
+    }
 
     private fun renderIndex() {
         fun dest(id: String, titleRes: Int, iconRes: Int, summaryRes: Int? = null, onClick: () -> Unit) =
@@ -563,9 +590,8 @@ class MiuixSettingsCoordinator(
                                 MiuixItem.Arrow(
                                     id = "learning_dashboard",
                                     title = entry.title,
-                                    summary = entry.summary,
                                     startIconRes = R.drawable.ic_baseline_auto_awesome_24,
-                                    onClick = { entry.open(activity) },
+                                    onClick = { navigate(SettingsRoute.LearningDashboard) },
                                 )
                             )
                         }

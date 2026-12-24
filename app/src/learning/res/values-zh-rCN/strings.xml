@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="candidate_rerank_indicator">标记优先推荐词</string>
-    <string name="candidate_rerank_indicator_summary">用圆点标记根据上下文优先推荐的词语</string>
+    <string name="candidate_rerank_indicator_summary">用圆点标记上下文推荐词</string>
     <string name="candidate_rerank_conversation_context">对话上下文</string>
-    <string name="candidate_rerank_conversation_context_summary">根据本应用的近期输入推荐词语。记录仅保存在内存中，敏感输入框停用此功能。</string>
+    <string name="candidate_rerank_conversation_context_summary">仅在内存中参考近期输入，敏感框停用</string>
     <string name="tap_to_revert">退格恢复拼音</string>
-    <string name="tap_to_revert_summary">纠错结果或多字词上屏后，立即退格可恢复原拼音</string>
+    <string name="tap_to_revert_summary">上屏后立即退格可恢复原拼音</string>
     <string name="learning_dashboard">个性化学习</string>
-    <string name="learning_dashboard_summary">查看学习记录，管理候选推荐和触控校准</string>
+    <string name="learning_dashboard_summary">学习记录、推荐与触控校准</string>
     <string name="living_peer">交流对象</string>
     <string name="living_peer_hint">本次输入使用的 Living 档案</string>
     <string name="living_peer_default">默认</string>

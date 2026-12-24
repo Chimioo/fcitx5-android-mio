@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="candidate_rerank_indicator">Mark promoted candidates</string>
-    <string name="candidate_rerank_indicator_summary">Mark suggestions prioritized by context with a dot</string>
+    <string name="candidate_rerank_indicator_summary">Mark context-promoted suggestions with a dot</string>
     <string name="candidate_rerank_conversation_context">Local conversation context</string>
-    <string name="candidate_rerank_conversation_context_summary">Keep recent turns from the same app in memory for cross-message context. Paused in sensitive fields.</string>
+    <string name="candidate_rerank_conversation_context_summary">Use recent in-memory turns; paused in sensitive fields</string>
     <string name="tap_to_revert">Tap Backspace to revert commit</string>
-    <string name="tap_to_revert_summary">Press Backspace immediately after a correction or multi-character entry to restore the original pinyin</string>
+    <string name="tap_to_revert_summary">Backspace immediately after commit to restore pinyin</string>
     <string name="learning_dashboard">Smart Learning &amp; Habits</string>
-    <string name="learning_dashboard_summary">Review learning history and manage suggestions and touch calibration</string>
+    <string name="learning_dashboard_summary">Learning history, suggestions, and calibration</string>
     <string name="living_peer">Conversation</string>
     <string name="living_peer_hint">Living profile for this editor</string>
     <string name="living_peer_default">Default</string>

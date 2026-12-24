@@ -139,54 +139,54 @@ internal fun HabitSettings(
                 checked = data.enabled,
                 onCheckedChange = { callbacks.onHabitOption("enabled", it) },
                 title = "学习表达习惯",
-                summary = "按常用表达推荐词语和短语，关闭后保留记录",
+                summary = "按常用表达推荐",
             )
             if (data.enabled) {
                 SwitchPreference(
                     checked = data.livingModel,
                     onCheckedChange = { callbacks.onHabitOption("livingModel", it) },
-                    title = "活体神经预测（Living v2）",
-                    summary = "端侧 5.8 MiB 神经编码与本地在线自适应，越用越贴合你的接话方式与新梗，支持撤销、遗忘和隐私隔离。" +
+                    title = "智能预测",
+                    summary = "本地自适应接话与新词" +
                         if (data.livingModel) {
                             when {
-                                living.ready -> " 已就绪 · 已记录 ${living.episodes} 条个人情景 / ${living.updates} 次自适应（约 ${(living.bytes + 1023) / 1024} KiB）。"
-                                living.loading -> " 正在后台加载模型…"
-                                else -> " 等待首次输入后就绪。"
+                                living.ready -> " · ${living.episodes} 条 / ${(living.bytes + 1023) / 1024} KiB"
+                                living.loading -> " · 加载中…"
+                                else -> " · 首次输入后启用"
                             }
                         } else "",
                 )
                 SwitchPreference(
                     checked = data.scenes,
                     onCheckedChange = { callbacks.onHabitOption("scenes", it) },
-                    title = "根据当前场景调整候选",
-                    summary = "从刚输入的词判断话题，优先显示你在类似场景常用的表达。搜索框除外，关闭后保留记录。",
+                    title = "按场景调整候选",
+                    summary = "按当前话题优先显示常用词",
                 )
                 SwitchPreference(
                     checked = data.shortcuts,
                     onCheckedChange = { callbacks.onHabitOption("shortcuts", it) },
                     title = "简拼与混拼",
-                    summary = "结合前文匹配简拼，支持与全拼混用",
+                    summary = "支持简拼与全拼混用",
                 )
                 SwitchPreference(
                     checked = data.phrases,
                     onCheckedChange = { callbacks.onHabitOption("phrases", it) },
-                    title = "连续短语补全",
-                    summary = "根据前文补全常用短语，搜索框除外",
+                    title = "短语补全",
+                    summary = "按前文补全常用短语",
                 )
                 if (data.phrases) {
                     SwitchPreference(
                         checked = data.trigrams,
                         onCheckedChange = { callbacks.onHabitOption("trigrams", it) },
-                        title = "结合前两个词联想",
-                        summary = "学习不同前文下常用的下一个词。关闭后保留已确认的记录。",
+                        title = "双词联想",
+                        summary = "按前两个词推荐下一词",
                     )
                     if (data.trigrams) {
                         SwitchPreference(
                             checked = data.variableOrder,
                             onCheckedChange = { callbacks.onHabitOption("variableOrder", it) },
-                            title = "自适应变阶联想（实验）",
-                            summary = "根据最近 1 到 5 个上屏词调整下一词排序，在本机保存重复出现的词组。关闭后保留记录。" +
-                                if (data.variableOrder) " 当前模型约占 ${(data.orderBytes + 1023) / 1024} KiB。" else "",
+                            title = "变阶联想（实验）",
+                            summary = "按最近 1～5 词预测下一词" +
+                                if (data.variableOrder) " · ${(data.orderBytes + 1023) / 1024} KiB" else "",
                         )
                     }
                 }

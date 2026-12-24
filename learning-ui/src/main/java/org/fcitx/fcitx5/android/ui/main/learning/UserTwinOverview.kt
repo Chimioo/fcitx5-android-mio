@@ -432,38 +432,38 @@ internal fun UserTwinSettings(
                 checked = data.enabled,
                 onCheckedChange = callbacks::onToggleTwin,
                 title = "启用输入习惯分析",
-                summary = "按输入习惯调整候选排序和纠错建议",
+                summary = "按习惯调整排序与纠错",
             )
             if (data.enabled) {
                 SwitchPreference(
                     checked = channelOn("persona"),
                     onCheckedChange = { callbacks.onToggleTwinChannel("persona", it) },
                     title = "识别输入场景",
-                    summary = "根据应用和用词习惯推荐词语",
+                    summary = "按应用和用词推荐",
                 )
                 SwitchPreference(
                     checked = channelOn("topic"),
                     onCheckedChange = { callbacks.onToggleTwinChannel("topic", it) },
                     title = "话题联想",
-                    summary = "优先推荐与近期话题相关的词语",
+                    summary = "关联近期话题",
                 )
                 SwitchPreference(
                     checked = channelOn("phonology"),
                     onCheckedChange = { callbacks.onToggleTwinChannel("phonology", it) },
                     title = "拼音纠错",
-                    summary = "为易混淆的读音提供纠错建议",
+                    summary = "纠正易混淆读音",
                 )
                 SwitchPreference(
                     checked = channelOn("kalman"),
                     onCheckedChange = { callbacks.onToggleTwinChannel("kalman", it) },
                     title = "握姿适配",
-                    summary = "根据握持方式校正按键偏差",
+                    summary = "按握姿校正按键偏差",
                 )
                 SwitchPreference(
                     checked = channelOn("slots"),
                     onCheckedChange = { callbacks.onToggleTwinChannel("slots", it) },
                     title = "常用句式补全",
-                    summary = "补全含数字或英文的常用句式",
+                    summary = "补全含数字或英文句式",
                 )
             }
             ArrowPreference(title = "清空输入习惯分析记录", onClick = onRequestResetTwin)

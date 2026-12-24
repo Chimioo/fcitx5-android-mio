@@ -5,6 +5,8 @@
 
 package org.fcitx.fcitx5.android.ui.main.learning
 
+import android.content.Context
+import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
@@ -12,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import top.yukonga.miuix.kmp.theme.ColorSchemeMode
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.ThemeController
@@ -50,6 +54,25 @@ fun attachLearningDashboard(
     callbacks: LearningDashboardCallbacks,
 ) {
     activity.setContent {
+        val themeController = remember {
+            ThemeController(colorSchemeMode = ColorSchemeMode.System)
+        }
+        MiuixTheme(controller = themeController) {
+            LearningDashboardHostContent(
+                controller = controller,
+                callbacks = callbacks,
+            )
+        }
+    }
+}
+
+fun createLearningDashboardView(
+    context: Context,
+    controller: LearningDashboardController,
+    callbacks: LearningDashboardCallbacks,
+): View = ComposeView(context).apply {
+    setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+    setContent {
         val themeController = remember {
             ThemeController(colorSchemeMode = ColorSchemeMode.System)
         }
