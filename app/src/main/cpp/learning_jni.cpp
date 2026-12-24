@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <android/log.h>
+
 #include <fcitx/addonmanager.h>
 #include <fcitx/instance.h>
 #include <libime/core/historybigram.h>
@@ -53,19 +55,75 @@ struct LearningRefs {
 
     void init(JNIEnv *env) {
         if (!env || LearningNative) return;
-        LearningNative = reinterpret_cast<jclass>(env->NewGlobalRef(
-                env->FindClass("org/fcitx/fcitx5/android/learning/LearningNative")));
-        RerankCandidates = env->GetStaticMethodID(
-                LearningNative, "rerankCandidates",
+        auto findClassGlobal = [env](const char *name) -> jclass {
+            jclass local = env->FindClass(name);
+            if (env->ExceptionCheck()) {
+                env->ExceptionDescribe();
+                env->ExceptionClear();
+                __android_log_print(ANDROID_LOG_ERROR, "FcitxLearningJni",
+                                    "Failed to find class %s", name);
+                return nullptr;
+            }
+            if (!local) return nullptr;
+            auto global = reinterpret_cast<jclass>(env->NewGlobalRef(local));
+            env->DeleteLocalRef(local);
+            return global;
+        };
+        auto getStaticMethod = [env](jclass cls, const char *name,
+                                     const char *sig) -> jmethodID {
+            if (!cls) return nullptr;
+            auto id = env->GetStaticMethodID(cls, name, sig);
+            if (env->ExceptionCheck()) {
+                env->ExceptionDescribe();
+                env->ExceptionClear();
+                __android_log_print(ANDROID_LOG_ERROR, "FcitxLearningJni",
+                                    "Failed to find static method %s%s", name, sig);
+                return nullptr;
+            }
+            return id;
+        };
+        auto getField = [env](jclass cls, const char *name,
+                              const char *sig) -> jfieldID {
+            if (!cls) return nullptr;
+            auto id = env->GetFieldID(cls, name, sig);
+            if (env->ExceptionCheck()) {
+                env->ExceptionDescribe();
+                env->ExceptionClear();
+                __android_log_print(ANDROID_LOG_ERROR, "FcitxLearningJni",
+                                    "Failed to find field %s%s", name, sig);
+                return nullptr;
+            }
+            return id;
+        };
+        auto learningNative = findClassGlobal(
+                "org/fcitx/fcitx5/android/learning/LearningNative");
+        auto rerankResult = findClassGlobal(
+                "org/fcitx/fcitx5/android/core/RerankResult");
+        auto rerankCandidates = getStaticMethod(
+                learningNative, "rerankCandidates",
                 "(Ljava/lang/String;[Ljava/lang/String;[F[F[I[IZLjava/lang/String;IFZ)Lorg/fcitx/fcitx5/android/core/RerankResult;");
-        OnLearningSyncEvents = env->GetStaticMethodID(
-                LearningNative, "onLearningSyncEvents",
+        auto onLearningSyncEvents = getStaticMethod(
+                learningNative, "onLearningSyncEvents",
                 "(ZZ[Ljava/lang/String;)V");
-        RerankResult = reinterpret_cast<jclass>(env->NewGlobalRef(
-                env->FindClass("org/fcitx/fcitx5/android/core/RerankResult")));
-        RerankResultOrder = env->GetFieldID(RerankResult, "order", "[I");
-        RerankResultChanged = env->GetFieldID(RerankResult, "changed", "Z");
-        RerankResultChangedTop = env->GetFieldID(RerankResult, "changedTop", "Z");
+        auto rerankResultOrder = getField(rerankResult, "order", "[I");
+        auto rerankResultChanged = getField(rerankResult, "changed", "Z");
+        auto rerankResultChangedTop = getField(rerankResult, "changedTop", "Z");
+        if (!learningNative || !rerankResult || !rerankCandidates ||
+            !onLearningSyncEvents || !rerankResultOrder ||
+            !rerankResultChanged || !rerankResultChangedTop) {
+            __android_log_print(ANDROID_LOG_ERROR, "FcitxLearningJni",
+                                "Learning JNI bridge disabled: required symbols missing");
+            if (learningNative) env->DeleteGlobalRef(learningNative);
+            if (rerankResult) env->DeleteGlobalRef(rerankResult);
+            return;
+        }
+        LearningNative = learningNative;
+        RerankResult = rerankResult;
+        RerankCandidates = rerankCandidates;
+        OnLearningSyncEvents = onLearningSyncEvents;
+        RerankResultOrder = rerankResultOrder;
+        RerankResultChanged = rerankResultChanged;
+        RerankResultChangedTop = rerankResultChangedTop;
     }
 };
 
@@ -142,6 +200,7 @@ void onBindRuntime(fcitx::Instance *instance, fcitx::AddonInstance *frontend) {
 
 void onRegisterCallbacks(fcitx::AddonInstance *androidfrontend) {
     auto candidateRerankCallback = [](const RerankCandidateRequest &req) -> RerankCandidateResponse {
+        if (!g_refs.LearningNative || !g_refs.RerankCandidates) return {};
         auto env = GlobalRef->AttachEnv();
         const int size = static_cast<int>(req.texts.size());
         auto textsArray = JRef<jobjectArray>(env, env->NewObjectArray(size, GlobalRef->String, nullptr));
@@ -201,6 +260,7 @@ void onRegisterCallbacks(fcitx::AddonInstance *androidfrontend) {
 
     auto learningSyncCallback = [](bool revertedCommit, bool clearAll,
                                    const std::vector<std::string> &forgottenWords) {
+        if (!g_refs.LearningNative || !g_refs.OnLearningSyncEvents) return;
         auto env = GlobalRef->AttachEnv();
         const jsize n = static_cast<jsize>(forgottenWords.size());
         auto wordsArr = JRef<jobjectArray>(env, env->NewObjectArray(n, GlobalRef->String, nullptr));

@@ -10,6 +10,9 @@
 
 # Keep JNI interface
 -keep class org.fcitx.fcitx5.android.core.* { *; }
+# LearningNative callbacks are only invoked from native code (JNI GetStaticMethodID),
+# so R8 would otherwise strip them in minified release builds.
+-keep class org.fcitx.fcitx5.android.learning.LearningNative { *; }
 -keep class org.fcitx.fcitx5.android.data.pinyin.customphrase.PinyinCustomPhrase {
     public <init>(...);
 }
