@@ -13,6 +13,16 @@ interface SpeechRecognitionEngine {
     val requiresPermission: Boolean
         get() = true
 
+    /**
+     * Whether [VoiceInputController.stop] should keep accepting events after stopping
+     * audio capture until the engine emits [VoiceInputEvent.Stopped] or
+     * [VoiceInputEvent.Error], or [stopWaitTimeoutMs] elapses.
+     */
+    val waitForFinalResultOnStop: Boolean
+        get() = false
+
+    val stopWaitTimeoutMs: Long
+        get() = 10_000L
 
     val preferenceKeys: List<String>
 

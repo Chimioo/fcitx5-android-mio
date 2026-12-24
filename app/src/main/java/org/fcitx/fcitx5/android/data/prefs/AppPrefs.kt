@@ -24,6 +24,8 @@ import org.fcitx.fcitx5.android.input.keyboard.SwipeSymbolDirection
 import org.fcitx.fcitx5.android.input.phrase.PhraseEntryLocation
 import org.fcitx.fcitx5.android.input.picker.PickerWindow
 import org.fcitx.fcitx5.android.input.popup.EmojiModifier
+import org.fcitx.fcitx5.android.input.voice.engines.qwen.QwenAsrConfig
+import org.fcitx.fcitx5.android.input.voice.engines.qwen.QwenAsrRegion
 import org.fcitx.fcitx5.android.utils.DeviceUtil
 import org.fcitx.fcitx5.android.utils.appContext
 import org.fcitx.fcitx5.android.utils.vibrator
@@ -168,6 +170,12 @@ class AppPrefs(internal val sharedPreferences: SharedPreferences) {
             R.string.keep_keyboard_letters_uppercase,
             "keep_keyboard_letters_uppercase",
             false
+        )
+        val showShuangpinHints = switch(
+            R.string.show_shuangpin_hints,
+            "show_shuangpin_hints",
+            false,
+            summary = R.string.show_shuangpin_hints_summary
         )
         val floatingKeyboard = switch(
             R.string.floating_keyboard,
@@ -515,6 +523,76 @@ class AppPrefs(internal val sharedPreferences: SharedPreferences) {
             R.string.iflytek_std_lang,
             "iflytek_std_lang",
             "cn"
+        ) { isVoiceInputEnabled.getValue() }
+
+        // ── Aliyun Model Studio Qwen-Audio-ASR-Message ─────────────────────────
+
+        val qwenAsrApiKey = string(
+            R.string.qwen_asr_api_key,
+            "qwen_asr_api_key",
+            ""
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrWorkspaceId = string(
+            R.string.qwen_asr_workspace_id,
+            "qwen_asr_workspace_id",
+            ""
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrRegion = list(
+            R.string.qwen_asr_region,
+            "qwen_asr_region",
+            QwenAsrRegion.CN_BEIJING,
+            object : ManagedPreference.StringLikeCodec<QwenAsrRegion> {
+                override fun encode(x: QwenAsrRegion): String = x.code
+                override fun decode(raw: String): QwenAsrRegion = QwenAsrRegion.fromCode(raw)
+            },
+            QwenAsrRegion.entries,
+            QwenAsrRegion.entries.map { it.stringRes },
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrModel = string(
+            R.string.qwen_asr_model,
+            "qwen_asr_model",
+            QwenAsrConfig.DEFAULT_MODEL
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrEndpoint = string(
+            R.string.qwen_asr_endpoint,
+            "qwen_asr_endpoint",
+            ""
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrIntermediateResult = switch(
+            R.string.qwen_asr_intermediate_result,
+            "qwen_asr_intermediate_result",
+            true
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrDisfluencyRemoval = switch(
+            R.string.qwen_asr_disfluency_removal,
+            "qwen_asr_disfluency_removal",
+            false
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrKeepDialect = switch(
+            R.string.qwen_asr_keep_dialect,
+            "qwen_asr_keep_dialect",
+            false
+        ) { isVoiceInputEnabled.getValue() }
+
+        val qwenAsrLanguageHints = string(
+            R.string.qwen_asr_language_hints,
+            "qwen_asr_language_hints",
+            ""
+        ) { isVoiceInputEnabled.getValue() }
+
+        // ── DeepSeek ASR ───────────────────────────────────────────────────────
+
+        val deepSeekAsrApiKey = string(
+            R.string.deepseek_asr_api_key,
+            "deepseek_asr_api_key",
+            ""
         ) { isVoiceInputEnabled.getValue() }
 
     }

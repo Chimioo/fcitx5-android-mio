@@ -75,9 +75,11 @@ import org.fcitx.fcitx5.android.learning.LearningFeature
 import org.fcitx.fcitx5.android.input.voice.VoiceEngineRegistry
 import org.fcitx.fcitx5.android.input.voice.VoiceInputController
 import org.fcitx.fcitx5.android.input.voice.VoiceInputUiState
+import org.fcitx.fcitx5.android.input.voice.engines.deepseek.DeepSeekAsrSpeechEngine
 import org.fcitx.fcitx5.android.input.voice.engines.doubao.DoubaoSpeechEngine
 import org.fcitx.fcitx5.android.input.voice.engines.iflytek.IflytekSpeechEngine
 import org.fcitx.fcitx5.android.input.voice.engines.iflytek.IflytekStdSpeechEngine
+import org.fcitx.fcitx5.android.input.voice.engines.qwen.QwenAsrSpeechEngine
 import org.fcitx.fcitx5.android.utils.InputMethodUtil
 import org.fcitx.fcitx5.android.utils.alpha
 import org.fcitx.fcitx5.android.utils.forceShowSelf
@@ -271,6 +273,8 @@ class FcitxInputMethodService : LifecycleInputMethodService() {
         VoiceEngineRegistry.register(IflytekSpeechEngine())
         VoiceEngineRegistry.register(DoubaoSpeechEngine())
         VoiceEngineRegistry.register(IflytekStdSpeechEngine())
+        VoiceEngineRegistry.register(QwenAsrSpeechEngine())
+        VoiceEngineRegistry.register(DeepSeekAsrSpeechEngine())
         fcitx = FcitxDaemon.connect(daemonClientName)
         lifecycleScope.launch {
             jobs.consumeEach { it.join() }

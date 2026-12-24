@@ -35,7 +35,10 @@ class VoiceInputController(
 
     private val prefs = AppPrefs.getInstance()
 
+    private val stateLock = Any()
+    @Volatile private var activeSessionId: Long = 0L
     @Volatile private var running = false
+    @Volatile private var stopping = false
     private var stableText: String = ""
     private var currentPartial: String = ""
     private var commitOnStop: Boolean = false
@@ -51,15 +54,17 @@ class VoiceInputController(
     fun isRunning(): Boolean = running
 
     fun toggle() {
-        if (running) {
-            stop()
-        } else {
-            start()
+        when {
+            stopping -> cancel()
+            running -> stop()
+            else -> start()
         }
     }
 
     fun start() {
-        if (running) return
+        synchronized(stateLock) {
+            if (running || stopping) return
+        }
 
         if (engine.requiresPermission &&
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO)
@@ -90,62 +95,79 @@ class VoiceInputController(
         service.finishComposing()
         stopTimeoutDeferred?.cancel()
         stopTimeoutDeferred = null
-        running = true
+        val sessionId = synchronized(stateLock) {
+            val id = ++activeSessionId
+            running = true
+            stopping = false
+            stableText = ""
+            currentPartial = ""
+            commitOnStop = true
+            finalized = false
+            lastShownText = ""
+            committedText = ""
+            id
+        }
         service.updateVoiceInputActive(true)
-        stableText = ""
-        currentPartial = ""
-        commitOnStop = true
-        finalized = false
-        lastShownText = ""
-        committedText = ""
         service.updateVoiceInputStatus(VoiceInputUiState.Connecting)
 
-        startAudioRecording()
+        startAudioRecording(sessionId)
 
         engine.start(cfg) { event ->
-            if (!running) return@start
             when (event) {
                 is VoiceInputEvent.Started -> {
-                    Timber.d("Voice input WebSocket connected")
+                    val shouldEmitListening = synchronized(stateLock) {
+                        sessionId == activeSessionId && running && !stopping && !finalized
+                    }
+                    if (!shouldEmitListening) return@start
+                    Timber.d("Voice input started")
                     service.updateVoiceInputStatus(VoiceInputUiState.Listening)
                 }
 
                 is VoiceInputEvent.Partial -> {
-
-                    val fullText = event.text
-                    currentPartial = fullText
-                    lastShownText = fullText
-
-                    service.updateVoiceInputStatus(VoiceInputUiState.Recognizing(fullText))
-
-                    val partialText = if (fullText.length > committedText.length &&
-                        fullText.startsWith(committedText)
-                    ) {
-                        fullText.substring(committedText.length)
-                    } else {
-                        fullText
+                    val partialText = synchronized(stateLock) {
+                        if (sessionId != activeSessionId || !running || finalized) return@start
+                        val fullText = event.text
+                        currentPartial = fullText
+                        lastShownText = fullText
+                        service.updateVoiceInputStatus(VoiceInputUiState.Recognizing(fullText))
+                        if (fullText.length > committedText.length &&
+                            fullText.startsWith(committedText)
+                        ) {
+                            fullText.substring(committedText.length)
+                        } else {
+                            fullText
+                        }
                     }
                     service.lifecycleScope.launch {
-                        if (!running) return@launch
+                        val stillActive = synchronized(stateLock) {
+                            sessionId == activeSessionId && running && !finalized
+                        }
+                        if (!stillActive) return@launch
                         service.updateComposingFromExternal(partialText)
                     }
                 }
 
                 is VoiceInputEvent.Final -> {
-                    val finalText = event.text
-                    stableText = if (finalText.startsWith(stableText)) {
-                        finalText
-                    } else {
-                        stableText + finalText
+                    val delta = synchronized(stateLock) {
+                        if (sessionId != activeSessionId || !running || finalized) return@start
+                        val finalText = event.text
+                        stableText = if (finalText.startsWith(stableText)) {
+                            finalText
+                        } else {
+                            stableText + finalText
+                        }
+                        currentPartial = ""
+                        lastShownText = stableText
+                        service.updateVoiceInputStatus(VoiceInputUiState.Recognizing(stableText))
+                        if (stableText.length > committedText.length) {
+                            val d = stableText.substring(committedText.length)
+                            committedText = stableText
+                            d
+                        } else {
+                            null
+                        }
                     }
-                    currentPartial = ""
-                    lastShownText = stableText
-
-                    service.updateVoiceInputStatus(VoiceInputUiState.Recognizing(stableText))
-
-                    if (stableText.length > committedText.length) {
-                        val delta = stableText.substring(committedText.length)
-                        committedText = stableText
+                    if (delta != null) {
                         service.lifecycleScope.launch {
                             service.commitText(delta, recordInConversation = true, pulseTwin = true)
                         }
@@ -153,36 +175,55 @@ class VoiceInputController(
                 }
 
                 is VoiceInputEvent.Error -> {
+                    val handled = synchronized(stateLock) {
+                        if (sessionId != activeSessionId || !running) return@start
+                        running = false
+                        stopping = false
+                        finalized = true
+                        commitOnStop = false
+                        stableText = ""
+                        currentPartial = ""
+                        true
+                    }
+                    if (!handled) return@start
                     Timber.w("Voice input error: ${event.message}")
+                    cancelStopTimeout()
                     stopRecording()
                     service.lifecycleScope.launch {
-                        service.updateComposingFromExternal("")
+                        if (sessionId == activeSessionId) {
+                            service.updateComposingFromExternal("")
+                        }
                     }
-                    running = false
                     service.updateVoiceInputActive(false)
                     service.updateVoiceInputStatus(VoiceInputUiState.Error(event.message))
                 }
 
                 is VoiceInputEvent.Stopped -> {
+                    val deltaToCommit = synchronized(stateLock) {
+                        if (sessionId != activeSessionId || !running) return@start
+                        val delta = if (!finalized && commitOnStop) {
+                            consumePendingCommitLocked()
+                        } else {
+                            null
+                        }
+                        stableText = ""
+                        currentPartial = ""
+                        commitOnStop = false
+                        finalized = true
+                        running = false
+                        stopping = false
+                        delta
+                    }
+                    cancelStopTimeout()
                     stopRecording()
                     service.lifecycleScope.launch {
-                        if (!finalized) {
-                            if (commitOnStop) {
-                                val t = lastShownText.ifBlank { stableText + currentPartial }
-                                if (t.length > committedText.length) {
-                                    val delta = t.substring(committedText.length)
-                                    service.commitText(delta, recordInConversation = true, pulseTwin = true)
-                                    committedText = t
-                                }
-                            }
-                            stableText = ""
-                            currentPartial = ""
-                            commitOnStop = false
-                            finalized = true
+                        if (deltaToCommit != null) {
+                            service.commitText(deltaToCommit, recordInConversation = true, pulseTwin = true)
+                        }
+                        if (sessionId == activeSessionId) {
                             service.updateComposingFromExternal("")
                         }
                     }
-                    running = false
                     service.updateVoiceInputActive(false)
                     service.updateVoiceInputStatus(VoiceInputUiState.Idle)
                 }
@@ -191,57 +232,122 @@ class VoiceInputController(
     }
 
     fun stop() {
-        if (!running) return
-        if (finalized) return
-        finalized = true
-        stopRecording()
-        running = false
-        service.updateVoiceInputActive(false)
-        engine.stop()
-        service.lifecycleScope.launch {
-            val t = lastShownText.ifBlank { stableText + currentPartial }
-            if (t.length > committedText.length) {
-                val delta = t.substring(committedText.length)
-                service.commitText(delta, recordInConversation = true, pulseTwin = true)
-                committedText = t
-            }
+        if (engine.waitForFinalResultOnStop) {
+            stopWaitingForFinalResult()
+            return
+        }
+        val deltaToCommit = synchronized(stateLock) {
+            if (!running || finalized) return
+            finalized = true
+            running = false
+            stopping = false
+            val delta = consumePendingCommitLocked()
             stableText = ""
             currentPartial = ""
             commitOnStop = false
+            delta
+        }
+        stopRecording()
+        service.updateVoiceInputActive(false)
+        engine.stop()
+        service.lifecycleScope.launch {
+            if (deltaToCommit != null) {
+                service.commitText(deltaToCommit, recordInConversation = true, pulseTwin = true)
+            }
             service.updateComposingFromExternal("")
         }
         service.updateVoiceInputStatus(VoiceInputUiState.Idle)
-        stopTimeoutDeferred?.cancel()
-        stopTimeoutDeferred = null
+        cancelStopTimeout()
+    }
+
+    private fun stopWaitingForFinalResult() {
+        val sessionId: Long
+        val statusText: String
+        synchronized(stateLock) {
+            if (!running || stopping || finalized) return
+            stopping = true
+            sessionId = activeSessionId
+            statusText = lastShownText.ifBlank { context.getString(R.string.voice_recognizing) }
+        }
+        stopRecording()
+        service.updateVoiceInputStatus(VoiceInputUiState.Recognizing(statusText))
+        cancelStopTimeout()
+        stopTimeoutDeferred = service.lifecycleScope.async {
+            delay(engine.stopWaitTimeoutMs)
+            val deltaToCommit = synchronized(stateLock) {
+                if (sessionId != activeSessionId || !stopping || finalized) {
+                    return@async
+                }
+                val delta = if (commitOnStop) consumePendingCommitLocked() else null
+                stableText = ""
+                currentPartial = ""
+                commitOnStop = false
+                finalized = true
+                running = false
+                stopping = false
+                delta
+            }
+            stopTimeoutDeferred = null
+            engine.cancel()
+            if (deltaToCommit != null) {
+                service.commitText(deltaToCommit, recordInConversation = true, pulseTwin = true)
+            }
+            if (sessionId == activeSessionId) {
+                service.updateComposingFromExternal("")
+            }
+            service.updateVoiceInputActive(false)
+            service.updateVoiceInputStatus(VoiceInputUiState.Idle)
+        }
+        engine.stop()
     }
 
     fun cancel() {
-        if (!running) return
-        if (finalized) return
-        running = false
-        service.updateVoiceInputActive(false)
-        finalized = true
-        commitOnStop = false
+        val shouldCancel = synchronized(stateLock) {
+            if ((!running && !stopping) || finalized) return
+            activeSessionId++
+            running = false
+            stopping = false
+            finalized = true
+            commitOnStop = false
+            stableText = ""
+            currentPartial = ""
+            true
+        }
+        if (!shouldCancel) return
+        cancelStopTimeout()
         stopRecording()
         engine.cancel()
-        stableText = ""
-        currentPartial = ""
+        service.updateVoiceInputActive(false)
         service.lifecycleScope.launch {
             service.updateComposingFromExternal("")
         }
         service.updateVoiceInputStatus(VoiceInputUiState.Idle)
-        stopTimeoutDeferred?.cancel()
-        stopTimeoutDeferred = null
     }
 
     fun onPanelHidden() {
         cancel()
     }
 
+    private fun consumePendingCommitLocked(): String? {
+        val text = lastShownText.ifBlank { stableText + currentPartial }
+        return if (text.length > committedText.length) {
+            val delta = text.substring(committedText.length)
+            committedText = text
+            delta
+        } else {
+            null
+        }
+    }
+
+    private fun cancelStopTimeout() {
+        stopTimeoutDeferred?.cancel()
+        stopTimeoutDeferred = null
+    }
+
 
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
-    private fun startAudioRecording() {
-        if (!running) return
+    private fun startAudioRecording(sessionId: Long) {
+        if (!running || stopping) return
         recordingJob = service.lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val record = recorder.start()
@@ -249,9 +355,9 @@ class VoiceInputController(
                 val buf = ByteArray(recorder.bytesPerChunk)
                 Timber.d("Audio recording started, buffer size=%d", buf.size)
 
-                while (isActive && running) {
+                while (isActive && sessionId == activeSessionId && running && !stopping) {
                     val bytesRead = record.read(buf, 0, buf.size)
-                    if (bytesRead > 0) {
+                    if (bytesRead > 0 && sessionId == activeSessionId && running && !stopping) {
                         val chunk = if (bytesRead == buf.size) buf else buf.copyOf(bytesRead)
                         engine.sendAudio(chunk)
                     }
