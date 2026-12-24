@@ -1,12 +1,14 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2026 Fcitx5 for Android Contributors
+ * Modified by Chimioo (2026-12-24) under LGPL-2.1-or-later
  */
 
 package org.fcitx.fcitx5.android.ui.main.miuix
 
 import android.Manifest
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -26,6 +28,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.mikepenz.aboutlibraries.Libs
 import com.mikepenz.aboutlibraries.entity.Library
+import com.mikepenz.aboutlibraries.entity.License
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -81,6 +84,7 @@ import org.fcitx.fcitx5.android.data.theme.ThemeFilesManager
 import org.fcitx.fcitx5.android.data.theme.ThemeManager
 import org.fcitx.fcitx5.android.input.voice.VoiceEngineRegistry
 import org.fcitx.fcitx5.android.learning.LearningFeature
+import org.fcitx.fcitx5.android.ui.main.LicenseTextProvider
 import org.fcitx.fcitx5.android.ui.main.LogActivity
 import org.fcitx.fcitx5.android.ui.main.settings.KeyPreferenceUi
 import org.fcitx.fcitx5.android.ui.main.settings.SettingsRoute
@@ -631,7 +635,21 @@ class MiuixSettingsCoordinator(
             sections = listOf(
                 MiuixSection(
                     items = listOf(
-                        MiuixItem.Arrow("privacy", activity.getString(R.string.privacy_policy)) {
+                        MiuixItem.Arrow(
+                            "modified_notice",
+                            activity.getString(R.string.modified_version_notice),
+                            activity.getString(R.string.modified_version_notice_summary),
+                            showArrow = false,
+                        ) {},
+                    )
+                ),
+                MiuixSection(
+                    items = listOf(
+                        MiuixItem.Arrow(
+                            "privacy",
+                            activity.getString(R.string.privacy_policy),
+                            activity.getString(R.string.privacy_policy_upstream_summary, Const.privacyPolicyUrl),
+                        ) {
                             activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.privacyPolicyUrl)))
                         },
                         MiuixItem.Arrow(
@@ -641,11 +659,29 @@ class MiuixSettingsCoordinator(
                         ) {
                             navigate(SettingsRoute.License)
                         },
-                        MiuixItem.Arrow("src", activity.getString(R.string.source_code), Const.githubRepo) {
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.githubRepo)))
+                        MiuixItem.Arrow(
+                            "src",
+                            activity.getString(R.string.source_code),
+                            "${Const.githubRepo} (${Const.sourceBranch})",
+                        ) {
+                            activity.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse("${Const.githubRepo}/tree/${Const.sourceBranch}"))
+                            )
+                        },
+                        MiuixItem.Arrow(
+                            "upstream_src",
+                            activity.getString(R.string.upstream_source_code),
+                            Const.upstreamGithubRepo,
+                        ) {
+                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.upstreamGithubRepo)))
                         },
                         MiuixItem.Arrow("lic", activity.getString(R.string.license), Const.licenseSpdxId) {
-                            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(Const.licenseUrl)))
+                            showLicenseTextPage(
+                                title = Const.licenseSpdxId,
+                                subtitle = "GNU Lesser General Public License v2.1 or later",
+                                text = LicenseTextProvider.loadText(activity, R.raw.license_lgpl_2_1),
+                                onlineUrl = Const.licenseUrl,
+                            )
                         },
                     )
                 ),
@@ -679,6 +715,24 @@ class MiuixSettingsCoordinator(
                 title = title,
                 sections = listOf(
                     MiuixSection(
+                        title = activity.getString(R.string.bundled_licenses),
+                        items = LicenseTextProvider.bundledLicenses.map { bundled ->
+                            MiuixItem.Arrow(
+                                id = "bundled_${bundled.spdxId}",
+                                title = bundled.spdxId,
+                                summary = bundled.name,
+                            ) {
+                                showLicenseTextPage(
+                                    title = bundled.spdxId,
+                                    subtitle = bundled.name,
+                                    text = LicenseTextProvider.loadText(activity, bundled.rawResId),
+                                    onlineUrl = bundled.url,
+                                )
+                            }
+                        },
+                    ),
+                    MiuixSection(
+                        title = activity.getString(R.string.licenses_of_third_party_libraries),
                         items = libs.map { lib ->
                             MiuixItem.Arrow(
                                 id = lib.uniqueId,
@@ -687,9 +741,7 @@ class MiuixSettingsCoordinator(
                             ) {
                                 when (lib.licenses.size) {
                                     0 -> {}
-                                    1 -> lib.licenses.first().url?.takeIf { it.isNotBlank() }?.let { u ->
-                                        activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
-                                    }
+                                    1 -> showLibraryLicensePage(lib, lib.licenses.first())
                                     else -> {
                                         val list = lib.licenses.toList()
                                         controller.dialogState = MiuixDialogState.SingleChoiceList(
@@ -699,9 +751,7 @@ class MiuixSettingsCoordinator(
                                             onDismiss = { controller.dialogState = null },
                                             onSelect = { idxStr ->
                                                 controller.dialogState = null
-                                                list[idxStr.toInt()].url?.takeIf { it.isNotBlank() }?.let { u ->
-                                                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)))
-                                                }
+                                                showLibraryLicensePage(lib, list[idxStr.toInt()])
                                             },
                                         )
                                     }
@@ -711,6 +761,58 @@ class MiuixSettingsCoordinator(
                     )
                 ),
             )
+        }
+    }
+
+    private fun showLibraryLicensePage(lib: Library, license: License) {
+        val text = buildString {
+            append(LicenseTextProvider.formatLibraryHeader(lib, license))
+            append(LicenseTextProvider.loadLicenseTextOrFallback(activity, license))
+        }
+        showLicenseTextPage(
+            title = license.spdxId ?: license.name,
+            subtitle = "${lib.uniqueId}:${lib.artifactVersion}",
+            text = text,
+            onlineUrl = license.url,
+            websiteUrl = lib.website,
+        )
+    }
+
+    private fun showLicenseTextPage(
+        title: String,
+        subtitle: String?,
+        text: String,
+        onlineUrl: String? = null,
+        websiteUrl: String? = null,
+    ) {
+        val menu = buildList {
+            add(MiuixMenuItem(activity.getString(R.string.copy)) {
+                val cm = activity.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(ClipData.newPlainText(title, text))
+                activity.toast(activity.getString(R.string.copied))
+            })
+            if (!onlineUrl.isNullOrBlank()) {
+                add(MiuixMenuItem(activity.getString(R.string.open_online)) {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(onlineUrl)))
+                })
+            }
+            if (!websiteUrl.isNullOrBlank()) {
+                add(MiuixMenuItem(activity.getString(R.string.open_project_website)) {
+                    activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(websiteUrl)))
+                })
+            }
+        }
+        controller.pushNewPage("license_text")
+        controller.pageState = MiuixPageState.TextDocument(
+            title = title,
+            subtitle = subtitle,
+            text = text,
+            overflowMenu = menu,
+        )
+        customBackHandler = {
+            customBackHandler = null
+            controller.popCurrentPage()
+            true
         }
     }
 

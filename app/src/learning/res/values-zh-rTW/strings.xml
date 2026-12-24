@@ -7,4 +7,5 @@
     <string name="living_peer_clear">清除此應用程式中對象 %1$d 的檔案</string>
     <string name="living_peer_confirm">確認刪除學習記錄</string>
     <string name="living_peer_unavailable">請先完成組詞，並在拼音中啟用 Living 學習</string>
+    <string name="modified_version_notice_summary">基於 fcitx5-android 修改的學習版非官方分支（LGPL-2.1-or-later），包含修改後的 libime 與 fcitx5-chinese-addons 分支（LGPL-2.1-or-later）；隨包分發的 pinyin.lua 採用 GPL-2.0-or-later。</string>
 </resources>

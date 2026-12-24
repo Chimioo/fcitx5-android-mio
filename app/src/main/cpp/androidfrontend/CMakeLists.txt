@@ -1,3 +1,6 @@
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# SPDX-FileCopyrightText: Copyright 2021-2026 Fcitx5 for Android Contributors
+# Modified by Chimioo (2026-12-24) under LGPL-2.1-or-later
 add_definitions(-DFCITX_GETTEXT_DOMAIN=\"fcitx5-android\")
 
 set(ANDROIDFRONTEND_SRCS androidfrontend.cpp)

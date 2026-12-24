@@ -1,9 +1,9 @@
 {
     "uniqueId": "fcitx/fcitx5-chinese-addons",
     "artifactVersion": "5.1.14",
-    "description": "Chinese related addon for fcitx5",
-    "name": "fcitx/fcitx5-chinese-addons",
-    "website": "https://github.com/fcitx/fcitx5-chinese-addons",
+    "description": "Modified fork of fcitx/fcitx5-chinese-addons (Mio smart learning changes; C++: LGPL-2.1-or-later, pinyin.lua: GPL-2.0-or-later; upstream: https://github.com/fcitx/fcitx5-chinese-addons)",
+    "name": "fcitx/fcitx5-chinese-addons (Mio fork)",
+    "website": "https://github.com/Chimioo/fcitx5-chinese-addons",
     "tag": "native",
     "licenses": [
         "GPL-2.0-or-later",

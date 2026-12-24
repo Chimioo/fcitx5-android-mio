@@ -296,6 +296,13 @@ sealed interface MiuixPageState {
         override val title: String,
         val factory: (Context) -> View,
     ) : MiuixPageState
+
+    data class TextDocument(
+        override val title: String,
+        val subtitle: String? = null,
+        val text: String,
+        val overflowMenu: List<MiuixMenuItem> = emptyList(),
+    ) : MiuixPageState
 }
 
 class SettingsNavKey(

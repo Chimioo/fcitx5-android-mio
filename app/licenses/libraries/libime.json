@@ -1,9 +1,9 @@
 {
     "uniqueId": "fcitx/libime",
     "artifactVersion": "1.1.16",
-    "description": "library to support generic input method implementation",
-    "name": "fcitx/libime",
-    "website": "https://github.com/fcitx/libime",
+    "description": "Modified fork of fcitx/libime (Mio smart learning & prediction changes, upstream: https://github.com/fcitx/libime)",
+    "name": "fcitx/libime (Mio fork)",
+    "website": "https://github.com/Chimioo/libime",
     "tag": "native",
     "licenses": [
         "LGPL-2.1-or-later"

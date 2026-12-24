@@ -28,9 +28,12 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -45,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -52,6 +56,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -144,6 +149,7 @@ fun attachMiuixSettings(
                         is MiuixPageState.StandardList -> StandardListPage(page, onBack = { controller.onBack() })
                         is MiuixPageState.ThemePage -> ThemePageContent(page, onBack = { controller.onBack() })
                         is MiuixPageState.EmbeddedView -> EmbeddedViewPage(page)
+                        is MiuixPageState.TextDocument -> TextDocumentPage(page, onBack = { controller.onBack() })
                     }
                 }
             }
@@ -182,6 +188,88 @@ private fun EmbeddedViewPage(page: MiuixPageState.EmbeddedView) {
         factory = page.factory,
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+@Composable
+private fun TextDocumentPage(
+    page: MiuixPageState.TextDocument,
+    onBack: () -> Unit,
+) {
+    val scrollBehavior = MiuixScrollBehavior()
+    val scrollState = rememberScrollState()
+    var showOverflow by remember { mutableStateOf(false) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = page.title,
+                scrollBehavior = scrollBehavior,
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.padding(start = 12.dp)) {
+                        Icon(MiuixIcons.Back, contentDescription = "Back", tint = MiuixTheme.colorScheme.onBackground)
+                    }
+                },
+                actions = {
+                    if (page.overflowMenu.isNotEmpty()) {
+                        Box(modifier = Modifier.padding(end = 8.dp)) {
+                            IconButton(onClick = { showOverflow = true }) {
+                                Icon(MiuixIcons.More, contentDescription = "More", tint = MiuixTheme.colorScheme.onBackground)
+                            }
+                            WindowListPopup(
+                                show = showOverflow,
+                                alignment = PopupPositionProvider.Align.TopEnd,
+                                onDismissRequest = { showOverflow = false },
+                            ) {
+                                ListPopupColumn {
+                                    page.overflowMenu.forEachIndexed { idx, item ->
+                                        DropdownImpl(
+                                            text = item.title,
+                                            optionSize = page.overflowMenu.size,
+                                            isSelected = false,
+                                            index = idx,
+                                            onSelectedIndexChange = {
+                                                showOverflow = false
+                                                item.onClick()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .scrollEndHaptic()
+                .overScrollVertical()
+                .nestedScroll(scrollBehavior.nestedScrollConnection)
+                .verticalScroll(scrollState)
+                .padding(innerPadding)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (!page.subtitle.isNullOrBlank()) {
+                SmallTitle(text = page.subtitle)
+            }
+            Card(modifier = Modifier.fillMaxWidth()) {
+                SelectionContainer {
+                    Text(
+                        text = page.text,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 11.sp,
+                        lineHeight = 16.sp,
+                        color = MiuixTheme.colorScheme.onSurface,
+                        modifier = Modifier.fillMaxWidth().padding(14.dp),
+                    )
+                }
+            }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
 }
 
 @Composable

@@ -1,6 +1,7 @@
 /*
  * SPDX-License-Identifier: LGPL-2.1-or-later
  * SPDX-FileCopyrightText: Copyright 2021-2023 Fcitx5 for Android Contributors
+ * Modified by Chimioo (2026-12-24) under LGPL-2.1-or-later
  */
 #ifndef FCITX5_ANDROID_HELPER_TYPES_H
 #define FCITX5_ANDROID_HELPER_TYPES_H

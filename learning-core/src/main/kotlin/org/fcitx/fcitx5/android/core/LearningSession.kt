@@ -1,4 +1,7 @@
-// SPDX-License-Identifier: LGPL-2.1-or-later
+/*
+ * SPDX-License-Identifier: LGPL-2.1-or-later
+ * SPDX-FileCopyrightText: Copyright 2026 Chimioo
+ */
 package org.fcitx.fcitx5.android.core
 
 // Carried across dispatcher switches. Check at the JNI boundary, after

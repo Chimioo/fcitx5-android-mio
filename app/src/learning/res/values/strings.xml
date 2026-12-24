@@ -15,4 +15,5 @@
     <string name="living_peer_clear">Clear person %1$d in this app</string>
     <string name="living_peer_confirm">Delete learned preferences</string>
     <string name="living_peer_unavailable">Finish composing and enable Living in Pinyin</string>
+    <string name="modified_version_notice_summary">Modified Smart Learning Edition of fcitx5-android (not an official upstream build), licensed under LGPL-2.1-or-later. Includes modified forks of libime and fcitx5-chinese-addons (LGPL-2.1-or-later); bundled pinyin.lua is GPL-2.0-or-later.</string>
 </resources>

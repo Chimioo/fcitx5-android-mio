@@ -15,4 +15,5 @@
     <string name="living_peer_clear">清除本应用中对象 %1$d 的档案</string>
     <string name="living_peer_confirm">确认删除学习记录</string>
     <string name="living_peer_unavailable">请先完成组词，并在拼音中启用 Living 学习</string>
+    <string name="modified_version_notice_summary">基于 fcitx5-android 修改的学习版非官方分支（LGPL-2.1-or-later），包含修改后的 libime 与 fcitx5-chinese-addons 分支（LGPL-2.1-or-later）；随包分发的 pinyin.lua 采用 GPL-2.0-or-later。</string>
 </resources>
