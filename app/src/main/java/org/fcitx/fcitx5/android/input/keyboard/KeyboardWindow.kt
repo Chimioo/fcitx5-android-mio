@@ -9,12 +9,21 @@ import android.view.Gravity
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.widget.FrameLayout
+import androidx.annotation.Keep
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
 import androidx.transition.Slide
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.fcitx.fcitx5.android.FcitxApplication
 import org.fcitx.fcitx5.android.R
 import org.fcitx.fcitx5.android.core.CapabilityFlags
 import org.fcitx.fcitx5.android.core.InputMethodEntry
 import org.fcitx.fcitx5.android.data.prefs.AppPrefs
+import org.fcitx.fcitx5.android.data.prefs.ManagedPreference
+import java.io.File
 import org.fcitx.fcitx5.android.input.bar.KawaiiBarComponent
 import org.fcitx.fcitx5.android.input.broadcast.InputBroadcastReceiver
 import org.fcitx.fcitx5.android.input.broadcast.ReturnKeyDrawableComponent
@@ -73,6 +82,13 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
     }
     private var currentKeyboardName = ""
     private var lastSymbolType: String by AppPrefs.getInstance().internal.lastSymbolLayout
+    private val showShuangpinHints = AppPrefs.getInstance().keyboard.showShuangpinHints
+    private var shuangpinHintsJob: Job? = null
+
+    @Keep
+    private val showShuangpinHintsListener = ManagedPreference.OnChangeListener<Boolean> { _, _ ->
+        refreshShuangpinHints(fcitx.runImmediately { inputMethodEntryCached })
+    }
 
     private val currentKeyboard: BaseKeyboard? get() = keyboards[currentKeyboardName]
 
@@ -149,6 +165,7 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
 
     override fun onImeUpdate(ime: InputMethodEntry) {
         currentKeyboard?.onInputMethodUpdate(ime)
+        refreshShuangpinHints(ime)
     }
 
     override fun onPunctuationUpdate(mapping: Map<String, String>) {
@@ -165,16 +182,51 @@ class KeyboardWindow : InputWindow.SimpleInputWindow<KeyboardWindow>(), Essentia
             it.popupActionListener = popupActionListener
             it.onAttach()
         }
+        showShuangpinHints.registerOnChangeListener(showShuangpinHintsListener)
+        refreshShuangpinHints(fcitx.runImmediately { inputMethodEntryCached })
         notifyBarLayoutChanged()
     }
 
     override fun onDetached() {
+        showShuangpinHints.unregisterOnChangeListener(showShuangpinHintsListener)
+        shuangpinHintsJob?.cancel()
+        shuangpinHintsJob = null
         currentKeyboard?.let {
             it.onDetach()
             it.keyActionListener = null
             it.popupActionListener = null
         }
         popup.dismissAll()
+    }
+
+    private fun refreshShuangpinHints(ime: InputMethodEntry?) {
+        shuangpinHintsJob?.cancel()
+        shuangpinHintsJob = null
+        if (!this::keyboardView.isInitialized) return
+        val textKeyboard = keyboards[TextKeyboard.Name] as? TextKeyboard ?: return
+        if (ime?.uniqueName != "shuangpin" || !showShuangpinHints.getValue()) {
+            textKeyboard.updateShuangpinHints(emptyMap())
+            return
+        }
+        shuangpinHintsJob = service.lifecycleScope.launch {
+            val profileName = fcitx.runOnReady {
+                getImConfig("shuangpin")
+                    .findByName("cfg")
+                    ?.findByName("ShuangpinProfile")
+                    ?.value
+            }
+            val hints = if (ShuangpinHints.parseProfileName(profileName) == ShuangpinHints.Profile.Custom) {
+                withContext(Dispatchers.IO) {
+                    val customFile = with(FcitxApplication.getInstance().directBootAwareContext) {
+                        File(getExternalFilesDir(null) ?: filesDir, "config/pinyin/sp.dat")
+                    }
+                    ShuangpinHints.loadHints(profileName, customFile)
+                }
+            } else {
+                ShuangpinHints.loadHints(profileName)
+            }
+            textKeyboard.updateShuangpinHints(hints)
+        }
     }
 
     // Call this when

@@ -258,4 +258,13 @@ class TextKeyboard(
         }
     }
 
+    fun updateShuangpinHints(hints: Map<Char, List<String>>) {
+        textKeys.forEach {
+            if (it !is AltTextKeyView) return@forEach
+            val key = (it.def as KeyDef.Appearance.AltText).displayText
+            val ch = if (key.length == 1) key[0].lowercaseChar() else null
+            it.setShuangpinHints(if (ch != null && ch in 'a'..'z') hints[ch].orEmpty() else emptyList())
+        }
+    }
+
 }

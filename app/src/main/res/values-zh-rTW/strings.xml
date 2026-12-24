@@ -179,6 +179,8 @@
     <string name="none">無</string>
     <string name="theme_migrated">主題已遷移至目前版本</string>
     <string name="keep_keyboard_letters_uppercase">鍵盤字母保持大寫</string>
+    <string name="show_shuangpin_hints">雙拼按鍵顯示字根提示</string>
+    <string name="show_shuangpin_hints_summary">在雙拼模式下於字母鍵上顯示聲母和韻母提示</string>
     <string name="choose_input_method">選擇輸入法</string>
     <string name="edit_clipboard">編輯剪貼簿</string>
     <string name="clipboard_edit_text_hint">剪貼簿內容</string>

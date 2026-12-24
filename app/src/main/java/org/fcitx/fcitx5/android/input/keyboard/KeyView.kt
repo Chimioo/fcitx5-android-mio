@@ -16,9 +16,12 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.RippleDrawable
 import android.graphics.drawable.StateListDrawable
+import android.text.TextUtils
 import android.util.TypedValue
+import android.view.Gravity
 import android.view.View
 import android.widget.ImageView
+import android.widget.TextView
 import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.FloatRange
@@ -39,6 +42,7 @@ import splitties.views.dsl.constraintlayout.centerHorizontally
 import splitties.views.dsl.constraintlayout.centerInParent
 import splitties.views.dsl.constraintlayout.constraintLayout
 import splitties.views.dsl.constraintlayout.lParams
+import splitties.views.dsl.constraintlayout.matchConstraints
 import splitties.views.dsl.constraintlayout.parentId
 import splitties.views.dsl.core.add
 import splitties.views.dsl.core.imageView
@@ -334,22 +338,50 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
         )
     }
 
+    val shuangpinHintText = TextView(ctx).apply {
+        isClickable = false
+        isFocusable = false
+        includeFontPadding = false
+        maxLines = 2
+        ellipsize = TextUtils.TruncateAt.END
+        gravity = Gravity.CENTER
+        textAlignment = View.TEXT_ALIGNMENT_CENTER
+        setLineSpacing(0f, 0.85f)
+        textDirection = View.TEXT_DIRECTION_FIRST_STRONG_LTR
+        setTextColor(
+            when (def.variant) {
+                Variant.Normal, Variant.AltForeground, Variant.Alternative -> theme.altKeyTextColor
+                Variant.Accent -> theme.accentKeyTextColor
+            }
+        )
+        visibility = View.GONE
+    }
+
+    private var shuangpinHints: List<String> = emptyList()
+    private val baseMainTextSize: Float = def.textSize
+    private var currentMainTextSize: Float = def.textSize
+
     init {
         appearanceView.apply {
             add(altText, lParams(wrapContent, wrapContent))
+            add(shuangpinHintText, lParams(matchConstraints, wrapContent))
         }
         applyLayout(resources.configuration.orientation)
     }
 
-    private fun applyTopRightAltTextPosition() {
-        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
-            // reset
-            topMargin = 0
-            bottomToTop = unset
-            // set
-            topToTop = parentId
-            bottomToBottom = parentId
-        }
+    fun setShuangpinHints(hints: List<String>) {
+        if (shuangpinHints == hints) return
+        shuangpinHints = hints
+        applyLayout(resources.configuration.orientation)
+    }
+
+    private fun setMainTextSize(sizeDp: Float) {
+        if (currentMainTextSize == sizeDp) return
+        currentMainTextSize = sizeDp
+        mainText.setTextSize(TypedValue.COMPLEX_UNIT_DIP, sizeDp)
+    }
+
+    private fun positionAltTextTopRight() {
         altText.visibility = View.VISIBLE
         altText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             // reset
@@ -361,13 +393,33 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
         }
     }
 
+    private fun applyTopRightAltTextPosition() {
+        shuangpinHintText.visibility = View.GONE
+        setMainTextSize(baseMainTextSize)
+        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            // reset
+            topMargin = 0
+            bottomMargin = 0
+            bottomToTop = unset
+            // set
+            topToTop = parentId
+            bottomToBottom = parentId
+            verticalBias = 0.5f
+        }
+        positionAltTextTopRight()
+    }
+
     private fun applyBottomAltTextPosition() {
+        shuangpinHintText.visibility = View.GONE
+        setMainTextSize(baseMainTextSize)
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             // reset
             bottomToBottom = unset
+            bottomMargin = 0
             // set
             topToTop = parentId; topMargin = vMargin
             bottomToTop = altText.existingOrNewId
+            verticalBias = 0.5f
         }
         altText.visibility = View.VISIBLE
         altText.updateLayoutParams<ConstraintLayout.LayoutParams> {
@@ -382,18 +434,55 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
     }
 
     private fun applyNoAltTextPosition() {
+        shuangpinHintText.visibility = View.GONE
+        setMainTextSize(baseMainTextSize)
         mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
             // reset
             topMargin = 0
+            bottomMargin = 0
             bottomToTop = unset
             // set
             topToTop = parentId
             bottomToBottom = parentId
+            verticalBias = 0.5f
         }
         altText.visibility = View.GONE
     }
 
+    private fun applyShuangpinHintPosition(orientation: Int) {
+        val landscape = orientation == Configuration.ORIENTATION_LANDSCAPE
+        setMainTextSize(if (landscape) 16.5f else 19f)
+        shuangpinHintText.apply {
+            visibility = View.VISIBLE
+            maxLines = if (landscape) 1 else 2
+            setTextSize(TypedValue.COMPLEX_UNIT_DIP, if (landscape) 7f else 7.5f)
+            text = ShuangpinHints.formatHints(shuangpinHints, singleLine = landscape)
+            updateLayoutParams<ConstraintLayout.LayoutParams> {
+                topToTop = unset; topMargin = 0
+                leftToLeft = parentId; leftMargin = hMargin + dp(1)
+                rightToRight = parentId; rightMargin = hMargin + dp(1)
+                bottomToBottom = parentId; bottomMargin = vMargin + if (landscape) dp(2) else dp(3)
+            }
+        }
+        mainText.updateLayoutParams<ConstraintLayout.LayoutParams> {
+            bottomToBottom = unset
+            bottomMargin = 0
+            topToTop = parentId; topMargin = vMargin + if (landscape) dp(1) else dp(2)
+            bottomToTop = shuangpinHintText.existingOrNewId
+            verticalBias = 0.5f
+        }
+        if (ThemeManager.prefs.punctuationPosition.getValue() == PunctuationPosition.None) {
+            altText.visibility = View.GONE
+        } else {
+            positionAltTextTopRight()
+        }
+    }
+
     protected fun applyLayout(orientation: Int) {
+        if (shuangpinHints.isNotEmpty()) {
+            applyShuangpinHintPosition(orientation)
+            return
+        }
         when (ThemeManager.prefs.punctuationPosition.getValue()) {
             PunctuationPosition.Bottom -> when (orientation) {
                 Configuration.ORIENTATION_LANDSCAPE -> applyTopRightAltTextPosition()
@@ -409,7 +498,9 @@ class AltTextKeyView(ctx: Context, theme: Theme, def: KeyDef.Appearance.AltText)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        if (ThemeManager.prefs.punctuationPosition.getValue() == PunctuationPosition.TopRight) {
+        if (shuangpinHints.isEmpty() &&
+            ThemeManager.prefs.punctuationPosition.getValue() == PunctuationPosition.TopRight
+        ) {
             return
         }
         applyLayout(newConfig.orientation)
